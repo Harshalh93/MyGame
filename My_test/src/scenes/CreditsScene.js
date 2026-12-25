@@ -64,8 +64,8 @@ export default class CreditsScene extends Phaser.Scene {
       '',
       'Audio & SFX',
       'Procedural Web Audio API SFX',
-      'Music: TownTheme.mp3',
-      '(Verify commercial license before release)'
+      '',
+      '~ By:- Mr.H2S ~'
     ]
 
     const body = this.add.text(0, 12, lines.join('\n'), {
