@@ -1,88 +1,99 @@
 import Phaser from '../lib/phaser.js'
+import Motion from '../Config/Motion.js'
 
 export default class PreloaderScene extends Phaser.Scene {
   constructor () {
     super('Preloader')
+    this._completed = false
   }
 
   init () {
-    this.readyCount = 0
+    this._completed = false
   }
 
   preload () {
-    // add logo image
-    this.add.image(this.scale.width/2, this.scale.height/2, 'logo').setScale(0.45)
+    const width = this.scale.width
+    const height = this.scale.height
+    const cx = width / 2
+    const cy = height / 2
 
-    // display progress bar
-    var progressBar = this.add.graphics()
-    var progressBox = this.add.graphics()
-    progressBox.fillStyle(0x222222, 0.8)
-    progressBox.fillRect(this.scale.width *0.3, 410, 320, 50)
+    // Clean backdrop
+    const bg = this.add.graphics()
+    bg.fillGradientStyle(0x0b1c36, 0x0b1c36, 0x1a3f6e, 0x1a3f6e, 1)
+    bg.fillRect(0, 0, width, height)
 
-    var width = this.cameras.main.width
-    var height = this.cameras.main.height
-    var loadingText = this.make.text({
-      x: width / 2,
-      y: height / 2 + 180,
-      text: 'Loading...',
-      style: {
-        font: '20px monospace',
-        fill: '#ffffff'
-      }
-    })
-    loadingText.setOrigin(0.5, 0.5)
+    // Subtle logo above title
+    if (this.textures.exists('logo')) {
+      this.add.image(cx, cy - 115, 'logo').setScale(0.22).setAlpha(0.95)
+    }
 
-    var percentText = this.make.text({
-      x: width / 2,
-      y: height / 2 + 150,
-      text: '0%',
-      style: {
-        font: '18px monospace',
-        fill: '#ffffff'
-      }
-    })
-    percentText.setOrigin(0.5, 0.5)
+    // SkyBounce title
+    this.add.text(cx, cy - 30, 'SkyBounce', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: Math.min(48, Math.max(32, Math.floor(width * 0.1))) + 'px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#0d2647',
+      strokeThickness: 6
+    }).setOrigin(0.5)
 
-    var assetText = this.make.text({
-      x: width / 2,
-      y: height / 2 + 200,
-      text: '',
-      style: {
-        font: '18px monospace',
-        fill: '#ffffff'
-      }
-    })
-    assetText.setOrigin(0.5, 0.5)
+    this.add.text(cx, cy + 12, 'LOADING ASSETS', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: '#8ecae6',
+      letterSpacing: 2
+    }).setOrigin(0.5)
 
-    // update progress bar
-    this.load.on('progress', function (value) {
-      percentText.setText(parseInt(value * 100) + '%')
+    // Responsive progress bar
+    const barW = Math.min(320, Math.max(200, width * 0.72))
+    const barH = 18
+    const barX = cx - barW / 2
+    const barY = cy + 38
+    const radius = barH / 2
+
+    const progressBox = this.add.graphics()
+    progressBox.fillStyle(0x071529, 0.85)
+    progressBox.fillRoundedRect(barX - 3, barY - 3, barW + 6, barH + 6, radius + 2)
+    progressBox.lineStyle(2, 0x3b82f6, 0.65)
+    progressBox.strokeRoundedRect(barX - 3, barY - 3, barW + 6, barH + 6, radius + 2)
+
+    const progressBar = this.add.graphics()
+
+    const percentText = this.add.text(cx, barY + barH + 22, '0%', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#f8fafc'
+    }).setOrigin(0.5)
+
+    this.load.on('progress', (value) => {
+      const clamped = Math.max(0, Math.min(1, value))
+      percentText.setText(Math.round(clamped * 100) + '%')
       progressBar.clear()
-      progressBar.fillStyle(0xffffff, 1)
-      progressBar.fillRect(250, 410, 300 * value, 30)
+      const fillW = Math.max(barH, barW * clamped)
+      if (clamped > 0) {
+        progressBar.fillStyle(0x38bdf8, 1)
+        progressBar.fillRoundedRect(barX, barY, Math.min(fillW, barW), barH, radius)
+        progressBar.fillStyle(0x7dd3fc, 0.6)
+        progressBar.fillRoundedRect(barX + 2, barY + 2, Math.max(0, Math.min(fillW, barW) - 4), Math.floor(barH * 0.4), Math.floor(radius * 0.6))
+      }
     })
 
-    // update file progress text
-    this.load.on('fileprogress', function (file) {
-      assetText.setText('Loading asset: ' + file.key)
-    })
-
-    // remove progress bar when complete
-    this.load.on('complete', function () {
+    this.load.once('complete', () => {
+      if (this._completed) return
+      this._completed = true
       progressBar.destroy()
       progressBox.destroy()
-      loadingText.destroy()
-      percentText.destroy()
-      assetText.destroy()
-      this.ready()
-    }.bind(this))
+      percentText.setText('100%')
+      this.time.delayedCall(120, () => {
+        Motion.fadeToScene(this, 'Title')
+      })
+    })
 
-    this.timedEvent = this.time.delayedCall(3000, this.ready, [], this)
-
-    // load assets needed in our game
+    // Load all existing repository assets (no missing assets/logo.png)
     this.load.image('blueButton1', 'assets/ui/blue_button02.png')
     this.load.image('blueButton2', 'assets/ui/blue_button03.png')
-    this.load.image('phaserLogo', 'assets/logo.png')
     this.load.image('box', 'assets/ui/grey_box.png')
     this.load.image('checkedBox', 'assets/ui/blue_boxCheckmark.png')
     this.load.image('upleft', 'assets/ui/upleft.png')
@@ -90,26 +101,10 @@ export default class PreloaderScene extends Phaser.Scene {
     this.load.image('bgsky', 'assets/sky.png')
     this.load.image('sky', 'assets/sky1.png')
     this.load.audio('bgMusic', ['assets/TownTheme.mp3'])
-    
+
     this.load.atlasXML('all', 'assets/spritesheet.png', 'assets/spritesheet.xml')
     this.load.atlasXML('txt', 'assets/txt.png', 'assets/txt.xml')
     this.load.atlasXML('robot', 'assets/robot.png', 'assets/robot.xml')
-    this.load.image('logo', 'assets/gd.png', 'assets/hrs.xml')
-    
-    this.zone = this.add.zone(this.scale.width/2, this.scale.height/2, this.scale.width, this.scale.height)
-    
-   Phaser.Display.Align.In.Center(progressBar, this.zone)
-   Phaser.Display.Align.In.Center(progressBox, this.zone)
-
-    
-    console.log('Preloader done')
-  }
-
-  ready () {
-    this.scene.start('Options')
-    this.readyCount = this.readyCount + 1
-    if (this.readyCount === 2) {
-      this.scene.start('Title')
-    }
+    this.load.atlasXML('hrs', 'assets/hrs.png', 'assets/hrs.xml')
   }
 }

@@ -10,7 +10,6 @@ export default class BootScene extends Phaser.Scene {
   }
 
   create () {
-    console.log("BootScene loaded")
     this.scene.start('Preloader')
   }
 }

@@ -1,0 +1,17 @@
+{
+  "name": "skybounce",
+  "version": "1.0.0",
+  "description": "SkyBounce — portal-ready HTML5 endless vertical jumper built with Phaser 3",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node --check My_test/src/main.js",
+    "serve": "node -e \"import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; const m={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.png':'image/png','.xml':'application/xml','.mp3':'audio/mpeg','.css':'text/css','.json':'application/json','.svg':'image/svg+xml'}; const root=path.resolve('My_test'); http.createServer((q,r)=>{let u=(q.url||'/').split('?')[0]; if(u==='/')u='/index.html'; const p=path.join(root,u); if(!p.startsWith(root)){r.writeHead(403);return r.end('Forbidden');} fs.readFile(p,(e,d)=>{if(e){r.writeHead(404);return r.end('Not found');} r.writeHead(200,{'Content-Type':m[path.extname(p)]||'application/octet-stream'}); r.end(d);});}).listen(8080,()=>console.log('SkyBounce running at http://localhost:8080'));\"",
+    "build": "rm -rf dist-web && mkdir -p dist-web && cp -R My_test/* dist-web/"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
