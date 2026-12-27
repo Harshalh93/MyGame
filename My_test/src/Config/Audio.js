@@ -119,6 +119,57 @@ export default class AudioManager {
     this._tone({ freq: 1046, duration: 0.24, type: 'triangle', volume: 0.14, delay: 0.24 })
   }
 
+  playPortal () {
+    try {
+      this._tone({ freq: 320, endFreq: 960, duration: 0.22, type: 'sine', volume: 0.13, delay: 0 })
+      this._tone({ freq: 480, endFreq: 1440, duration: 0.24, type: 'triangle', volume: 0.1, delay: 0.06 })
+      this._tone({ freq: 720, endFreq: 1080, duration: 0.18, type: 'sine', volume: 0.09, delay: 0.14 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playLightning () {
+    try {
+      this._tone({ freq: 980, endFreq: 210, duration: 0.09, type: 'sawtooth', volume: 0.13, delay: 0 })
+      this._tone({ freq: 1320, endFreq: 340, duration: 0.11, type: 'square', volume: 0.09, delay: 0.03 })
+      this._tone({ freq: 640, endFreq: 1280, duration: 0.16, type: 'triangle', volume: 0.12, delay: 0.09 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playChapterUp () {
+    try {
+      this._tone({ freq: 523.25, duration: 0.11, type: 'triangle', volume: 0.14, delay: 0 })
+      this._tone({ freq: 659.25, duration: 0.11, type: 'triangle', volume: 0.14, delay: 0.09 })
+      this._tone({ freq: 783.99, duration: 0.12, type: 'triangle', volume: 0.15, delay: 0.18 })
+      this._tone({ freq: 1046.5, duration: 0.3, type: 'sine', volume: 0.16, delay: 0.27 })
+      this._tone({ freq: 1318.5, duration: 0.28, type: 'sine', volume: 0.1, delay: 0.3 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playLifeSave () {
+    try {
+      this._tone({ freq: 392, endFreq: 523.25, duration: 0.14, type: 'sine', volume: 0.14, delay: 0 })
+      this._tone({ freq: 523.25, endFreq: 783.99, duration: 0.18, type: 'triangle', volume: 0.13, delay: 0.09 })
+      this._tone({ freq: 659.25, duration: 0.24, type: 'sine', volume: 0.12, delay: 0.18 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playDoubleJump () {
+    try {
+      this._tone({ freq: 340, endFreq: 720, duration: 0.1, type: 'sine', volume: 0.13, delay: 0 })
+      this._tone({ freq: 510, endFreq: 860, duration: 0.08, type: 'triangle', volume: 0.08, delay: 0.03 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
   syncMusic (scene) {
     if (!scene || !scene.sound) return
 

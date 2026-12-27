@@ -1,5 +1,5 @@
 /**
- * Core gameplay constants for SkyBounce.
+ * Core gameplay constants for SkyBounce: Ascent of the Six Skies.
  * Pure JS module — no Phaser or browser globals.
  */
 
@@ -7,8 +7,20 @@ export const PHYSICS = {
   gravity: 980,
   jumpVelocity: -620,
   springVelocity: -1040,
+  mushroomVelocity: -1160,
   jetpackVelocity: -920,
   jetpackDuration: 2600,
+  lightningVelocity: -1180,
+  lightningDuration: 1100,
+  cometVelocity: -1240,
+  cometDuration: 1700,
+  wingsDuration: 6500,
+  wingsFallCap: 155,
+  magnetDuration: 7000,
+  magnetRadius: 210,
+  bunnyFrenzyDuration: 6000,
+  portalBoostY: 320,
+  doubleJumpVelocity: -560,
   moveSpeed: 320,
   // v^2 / (2g) = 620^2 / (2 * 980) ≈ 196.1 px
   maxJumpHeight: Math.floor((620 * 620) / (2 * 980)),
@@ -27,8 +39,10 @@ export const BIOMES = [
     platform: 'ground_grass.png',
     platformSmall: 'ground_grass_small.png',
     platformBroken: 'ground_grass_broken.png',
+    platformSmallBroken: 'ground_grass_small_broken.png',
     skyTint: 0x8fd3f4,
     particle: 'particle_green.png',
+    decorFrames: ['grass1.png', 'grass2.png'],
   },
   {
     minHeight: 300,
@@ -36,8 +50,10 @@ export const BIOMES = [
     platform: 'ground_snow.png',
     platformSmall: 'ground_snow_small.png',
     platformBroken: 'ground_snow_broken.png',
+    platformSmallBroken: 'ground_snow_small_broken.png',
     skyTint: 0xd8eefc,
     particle: 'particle_blue.png',
+    decorFrames: ['grass_brown1.png'],
   },
   {
     minHeight: 700,
@@ -45,8 +61,10 @@ export const BIOMES = [
     platform: 'ground_sand.png',
     platformSmall: 'ground_sand_small.png',
     platformBroken: 'ground_sand_broken.png',
+    platformSmallBroken: 'ground_sand_small_broken.png',
     skyTint: 0xf7d794,
     particle: 'particle_beige.png',
+    decorFrames: ['grass_brown1.png', 'grass_brown2.png'],
   },
   {
     minHeight: 1200,
@@ -54,8 +72,10 @@ export const BIOMES = [
     platform: 'ground_stone.png',
     platformSmall: 'ground_stone_small.png',
     platformBroken: 'ground_stone_broken.png',
+    platformSmallBroken: 'ground_stone_small_broken.png',
     skyTint: 0xa5b1c2,
     particle: 'particle_grey.png',
+    decorFrames: ['mushroom_brown.png'],
   },
   {
     minHeight: 1800,
@@ -63,8 +83,10 @@ export const BIOMES = [
     platform: 'ground_cake.png',
     platformSmall: 'ground_cake_small.png',
     platformBroken: 'ground_cake_broken.png',
+    platformSmallBroken: 'ground_cake_small_broken.png',
     skyTint: 0xf8a5c2,
     particle: 'particle_pink.png',
+    decorFrames: ['mushroom_red.png'],
   },
   {
     minHeight: 2500,
@@ -72,8 +94,10 @@ export const BIOMES = [
     platform: 'ground_wood.png',
     platformSmall: 'ground_wood_small.png',
     platformBroken: 'ground_wood_broken.png',
+    platformSmallBroken: 'ground_wood_small_broken.png',
     skyTint: 0x778beb,
-    particle: 'particle_beige.png',
+    particle: 'particle_darkBrown.png',
+    decorFrames: ['grass2.png', 'mushroom_brown.png'],
   },
 ];
 
@@ -88,6 +112,10 @@ export const CHARACTERS = {
     hurtFrame: 'wingMan5.png',
     frames: ['wingMan1.png', 'wingMan2.png', 'wingMan3.png', 'wingMan4.png', 'wingMan5.png'],
     scale: 0.38,
+    unlockHeight: 0,
+    powerId: 'feather_glide',
+    powerName: 'Feather Glide',
+    powerDesc: 'Slower fall while steering.',
   },
   robot: {
     key: 'robot',
@@ -99,6 +127,10 @@ export const CHARACTERS = {
     hurtFrame: 'hit',
     frames: ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5', 'walk6', 'walk7'],
     scale: 0.28,
+    unlockHeight: 300,
+    powerId: 'alloy_shield',
+    powerName: 'Alloy Shield',
+    powerDesc: 'Starts every run with a Bubble Shield.',
   },
   bunny: {
     key: 'bunny',
@@ -110,12 +142,50 @@ export const CHARACTERS = {
     hurtFrame: 'bunny2_hurt.png',
     frames: ['bunny2_ready1.png', 'bunny2_ready2.png', 'bunny2_walk1.png', 'bunny2_walk2.png'],
     scale: 0.34,
+    unlockHeight: 700,
+    powerId: 'double_jump',
+    powerName: 'Air Hop',
+    powerDesc: 'Press Space / Up for 1 mid-air hop.',
+  },
+  flyman: {
+    key: 'flyman',
+    label: 'FlyMan',
+    atlas: 'all',
+    frame: 'flyMan_stand.png',
+    jumpFrame: 'flyMan_jump.png',
+    fallFrame: 'flyMan_fly.png',
+    hurtFrame: 'flyMan_still_stand.png',
+    frames: ['flyMan_fly.png', 'flyMan_jump.png', 'flyMan_stand.png'],
+    scale: 0.38,
+    unlockHeight: 1800,
+    powerId: 'sky_surge',
+    powerName: 'Sky Surge',
+    powerDesc: 'Launch boost + 1.5x coin bonus.',
+  },
+  springman: {
+    key: 'springman',
+    label: 'SpringMan',
+    atlas: 'all',
+    frame: 'springMan_stand.png',
+    jumpFrame: 'springMan_stand.png',
+    fallFrame: 'springMan_stand.png',
+    hurtFrame: 'springMan_hurt.png',
+    frames: ['springMan_stand.png'],
+    scale: 0.36,
+    unlockHeight: 2500,
+    powerId: 'mega_bounce',
+    powerName: 'Mega Bounce',
+    powerDesc: '+20% higher bounce on every platform.',
   },
 };
+
+export const CHARACTER_ORDER = ['wingman', 'robot', 'bunny', 'flyman', 'springman'];
 
 export const COIN_VALUES = {
   bronze: 5,
   silver: 10,
   gold: 20,
+  carrot_normal: 15,
+  carrot_bundle: 35,
   carrot: 50,
 };

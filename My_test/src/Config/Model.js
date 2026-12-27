@@ -1,5 +1,8 @@
+import { CHARACTERS, CHARACTER_ORDER } from '../game/constants.js'
+import { getUnlockedHeroKeys } from '../game/story.js'
+
 const STORAGE_KEY = 'skybounce_state_v1'
-const VALID_CHARACTERS = ['wingman', 'robot', 'bunny']
+const VALID_CHARACTERS = CHARACTER_ORDER
 
 function detectReducedMotion () {
   try {
@@ -18,6 +21,7 @@ export default class Model {
     this._soundOn = true
     this._reducedMotion = detectReducedMotion()
     this._highScore = 0
+    this._maxHeight = 0
     this._coins = 0
     this._selectedCharacter = 'wingman'
     this._bgMusicPlaying = false
@@ -39,6 +43,9 @@ export default class Model {
       if (typeof data.highScore === 'number' && Number.isFinite(data.highScore) && data.highScore >= 0) {
         this._highScore = Math.floor(data.highScore)
       }
+      if (typeof data.maxHeight === 'number' && Number.isFinite(data.maxHeight) && data.maxHeight >= 0) {
+        this._maxHeight = Math.floor(data.maxHeight)
+      }
       if (typeof data.coins === 'number' && Number.isFinite(data.coins) && data.coins >= 0) {
         this._coins = Math.floor(data.coins)
       }
@@ -58,6 +65,7 @@ export default class Model {
         soundOn: this._soundOn,
         reducedMotion: this._reducedMotion,
         highScore: this._highScore,
+        maxHeight: this._maxHeight,
         coins: this._coins,
         selectedCharacter: this._selectedCharacter
       }
@@ -104,6 +112,16 @@ export default class Model {
     this._save()
   }
 
+  get maxHeight () {
+    return this._maxHeight
+  }
+
+  set maxHeight (value) {
+    const next = Math.max(0, Math.floor(Number(value) || 0))
+    this._maxHeight = next
+    this._save()
+  }
+
   get coins () {
     return this._coins
   }
@@ -115,11 +133,14 @@ export default class Model {
   }
 
   get selectedCharacter () {
+    if (!this.isHeroUnlocked(this._selectedCharacter)) {
+      return 'wingman'
+    }
     return this._selectedCharacter
   }
 
   set selectedCharacter (value) {
-    if (VALID_CHARACTERS.includes(value)) {
+    if (VALID_CHARACTERS.includes(value) && this.isHeroUnlocked(value)) {
       this._selectedCharacter = value
       this._save()
     }
@@ -131,6 +152,16 @@ export default class Model {
 
   set bgMusicPlaying (value) {
     this._bgMusicPlaying = Boolean(value)
+  }
+
+  isHeroUnlocked (key) {
+    const hero = CHARACTERS[key]
+    if (!hero) return false
+    return this._maxHeight >= hero.unlockHeight
+  }
+
+  getUnlockedHeroes () {
+    return getUnlockedHeroKeys(this._maxHeight)
   }
 
   addCoins (amount) {
@@ -152,9 +183,21 @@ export default class Model {
     return false
   }
 
+  recordHeight (height) {
+    const safeHeight = Math.max(0, Math.floor(Number(height) || 0))
+    if (safeHeight > this._maxHeight) {
+      this._maxHeight = safeHeight
+      this._save()
+      return true
+    }
+    return false
+  }
+
   resetStats () {
     this._highScore = 0
+    this._maxHeight = 0
     this._coins = 0
+    this._selectedCharacter = 'wingman'
     this._save()
   }
 }

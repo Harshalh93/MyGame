@@ -1,5 +1,6 @@
 import { PHYSICS } from './constants.js';
 import { getBiomeForHeight, getDifficulty } from './scoring.js';
+import { getUnlockedMechanics } from './story.js';
 
 function createSeededRng(seed) {
   let state = (seed >>> 0) || 1;
@@ -14,6 +15,7 @@ function createSeededRng(seed) {
 /**
  * Procedural row-based endless vertical level generator.
  * Pure JS — guaranteed reachable solid platform on every row.
+ * Unlocks new sprites & special power-ups as altitude milestones are crossed.
  */
 export class LevelGenerator {
   constructor({ width = 480, seed } = {}) {
@@ -24,13 +26,14 @@ export class LevelGenerator {
   /**
    * Generate the next row above `currentY`.
    * @param {number} currentY - Previous row's Y coordinate (world Y decreases upward).
-   * @param {number} [heightScore=0] - Current climbed height score used for biome & difficulty.
+   * @param {number} [heightScore=0] - Current climbed height score used for biome, story & difficulty.
    * @param {() => number} [rng] - Optional RNG returning [0, 1).
    */
   nextRow(currentY, heightScore = 0, rng) {
     const rand = rng || this.defaultRng || Math.random;
     const difficulty = getDifficulty(heightScore);
     const biome = getBiomeForHeight(heightScore);
+    const unlocked = getUnlockedMechanics(heightScore);
 
     // Gap grows smoothly with difficulty while staying strictly within reachability.
     const minGap = PHYSICS.minGapY + Math.floor(difficulty * 18);
@@ -45,6 +48,7 @@ export class LevelGenerator {
     const coins = [];
     const powerups = [];
     const hazards = [];
+    const decor = [];
 
     // Guaranteed solid primary platform (static or moving, never breaking).
     const movingChance = Math.min(0.35, 0.05 + difficulty * 0.28);
@@ -94,50 +98,100 @@ export class LevelGenerator {
       }
     }
 
-    // Power-ups spawn on solid platforms only (never on breaking).
+    // Solid platforms host all power-ups and ambient props safely.
     const solidPlatforms = platforms.filter((p) => p.type !== 'breaking');
     const powerupHost = solidPlatforms[0];
-    const puRoll = rand();
-    if (puRoll < 0.075) {
-      powerups.push({
-        type: 'spring',
-        x: powerupHost.x,
-        y: Math.round(powerupHost.y - 20),
-        frame: 'spring.png',
-      });
-    } else if (puRoll < 0.095) {
-      powerups.push({
-        type: 'jetpack',
-        x: powerupHost.x,
-        y: Math.round(powerupHost.y - 30),
-        frame: 'jetpack_item.png',
-      });
-    } else if (puRoll < 0.12) {
-      powerups.push({
-        type: 'bubble',
-        x: powerupHost.x,
-        y: Math.round(powerupHost.y - 30),
-        frame: 'powerup_bubble.png',
+
+    // Subtle decorative sprites on solid platforms when empty.
+    if (biome.decorFrames && biome.decorFrames.length > 0 && rand() < 0.22) {
+      const frame = biome.decorFrames[Math.floor(rand() * biome.decorFrames.length)];
+      decor.push({
+        x: Math.round(powerupHost.x + (rand() < 0.5 ? -22 : 22)),
+        y: Math.round(powerupHost.y - 16),
+        frame,
       });
     }
 
-    // Coins spawn slightly above platforms or mid-air between rows.
+    // Milestone-gated power-ups spawn on solid platforms only (never on breaking).
+    const puPool = [
+      { type: 'spring', yOff: 20, frame: 'spring.png', weight: 0.065 },
+      { type: 'jetpack', yOff: 30, frame: 'jetpack_item.png', weight: 0.022 },
+      { type: 'bubble', yOff: 30, frame: 'powerup_bubble.png', weight: 0.024 },
+    ];
+    if (unlocked.portal) {
+      const isYellow = rand() < 0.5;
+      puPool.push({
+        type: 'portal',
+        yOff: 34,
+        frame: isYellow ? 'portal_yellow.png' : 'portal_orange.png',
+        weight: 0.024,
+      });
+    }
+    if (unlocked.lightning) {
+      puPool.push({ type: 'lightning', yOff: 32, frame: 'lighting_yellow.png', weight: 0.022 });
+    }
+    if (unlocked.wings) {
+      puPool.push({ type: 'wings', yOff: 30, frame: 'powerup_wings.png', weight: 0.02 });
+    }
+    if (unlocked.life) {
+      puPool.push({ type: 'life', yOff: 30, frame: 'lifes.png', weight: 0.015 });
+    }
+    if (unlocked.mushroom) {
+      puPool.push({
+        type: 'mushroom',
+        yOff: 22,
+        frame: rand() < 0.65 ? 'mushroom_red.png' : 'mushroom_brown.png',
+        weight: 0.028,
+      });
+    }
+    if (unlocked.magnet) {
+      puPool.push({ type: 'magnet', yOff: 32, frame: 'lighting_blue.png', weight: 0.02 });
+    }
+    if (unlocked.comet) {
+      puPool.push({ type: 'comet', yOff: 32, frame: 'flame.png', weight: 0.018 });
+    }
+    if (unlocked.bunnyFrenzy) {
+      puPool.push({ type: 'bunnyFrenzy', yOff: 30, frame: 'powerup_bunny.png', weight: 0.016 });
+    }
+
+    let puRoll = rand();
+    for (const entry of puPool) {
+      if (puRoll < entry.weight) {
+        powerups.push({
+          type: entry.type,
+          x: powerupHost.x,
+          y: Math.round(powerupHost.y - entry.yOff),
+          frame: entry.frame,
+        });
+        break;
+      }
+      puRoll -= entry.weight;
+    }
+
+    // Coins & carrots spawn above solid platforms when no power-up occupies the slot.
     const coinRoll = rand();
-    if (coinRoll < 0.44 && powerups.length === 0) {
+    if (coinRoll < 0.48 && powerups.length === 0) {
       const host = solidPlatforms[Math.floor(rand() * solidPlatforms.length)];
       const typeRoll = rand();
-      const coinType =
-        typeRoll < 0.06
-          ? 'carrot'
-          : typeRoll < 0.24
-            ? 'gold'
-            : typeRoll < 0.55
-              ? 'silver'
-              : 'bronze';
-      const frame =
-        coinType === 'carrot'
-          ? 'carrot_gold.png'
-          : `${coinType}_1.png`;
+      let coinType = 'bronze';
+      let frame = 'bronze_1.png';
+
+      if (unlocked.carrots && typeRoll < 0.07) {
+        coinType = 'carrot_bundle';
+        frame = 'carrots.png';
+      } else if (unlocked.carrots && typeRoll < 0.14) {
+        coinType = 'carrot_normal';
+        frame = 'carrot.png';
+      } else if (typeRoll < 0.2) {
+        coinType = 'carrot';
+        frame = 'carrot_gold.png';
+      } else if (typeRoll < 0.36) {
+        coinType = 'gold';
+        frame = 'gold_1.png';
+      } else if (typeRoll < 0.64) {
+        coinType = 'silver';
+        frame = 'silver_1.png';
+      }
 
       coins.push({
         type: coinType,
@@ -147,8 +201,8 @@ export class LevelGenerator {
       });
     }
 
-    // Occasional spike hazards — capped safely and NEVER overlapping the sole safe platform.
-    const hazardChance = Math.min(0.22, 0.02 + difficulty * 0.2);
+    // Occasional hazards — capped safely and NEVER overlapping the sole safe platform.
+    const hazardChance = Math.min(0.24, 0.02 + difficulty * 0.2);
     if (heightScore >= 120 && rand() < hazardChance) {
       const safeX = solidPlatforms.length === 1
         ? this._pickSeparatedX(
@@ -167,13 +221,29 @@ export class LevelGenerator {
           );
 
       if (safeX !== null) {
-        const isWalker = difficulty > 0.3 && rand() < 0.45;
+        const hRoll = rand();
+        let type = 'spikeBall';
+        let frame = 'spikeBall1.png';
+        let speed = 0;
+
+        if (unlocked.cactus && hRoll < 0.28) {
+          type = 'cactus';
+          frame = 'cactus.png';
+        } else if (unlocked.cactus && hRoll < 0.5) {
+          type = 'spikesTop';
+          frame = 'spikes_top.png';
+        } else if (difficulty > 0.3 && hRoll < 0.78) {
+          type = 'spikeMan';
+          frame = 'spikeMan_walk1.png';
+          speed = Math.round(45 + difficulty * 45);
+        }
+
         hazards.push({
-          type: isWalker ? 'spikeMan' : 'spikeBall',
+          type,
           x: Math.round(safeX),
           y: Math.round(y - 34),
-          frame: isWalker ? 'spikeMan_walk1.png' : 'spikeBall1.png',
-          speed: isWalker ? Math.round(45 + difficulty * 45) : 0,
+          frame,
+          speed,
           dir: rand() < 0.5 ? -1 : 1,
         });
       }
@@ -186,6 +256,7 @@ export class LevelGenerator {
       coins,
       powerups,
       hazards,
+      decor,
     };
   }
 

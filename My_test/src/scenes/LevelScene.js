@@ -2,9 +2,11 @@ import Motion from '../Config/Motion.js';
 import { PHYSICS, CHARACTERS } from '../game/constants.js';
 import { LevelGenerator } from '../game/LevelGenerator.js';
 import { getBiomeForHeight, calculateCoinValue } from '../game/scoring.js';
+import { getChapterForHeight, getNewlyCrossedChapters } from '../game/story.js';
 
 const COMBO_WINDOW_MS = 2400;
 const INVULN_DURATION_MS = 1200;
+const MAX_EXTRA_LIVES = 2;
 
 export default class LevelScene extends Phaser.Scene {
   constructor() {
@@ -29,13 +31,24 @@ export default class LevelScene extends Phaser.Scene {
     this.combo = 1;
     this.comboTimer = 0;
     this.jetpackTimer = 0;
+    this.lightningTimer = 0;
+    this.cometTimer = 0;
+    this.wingsTimer = 0;
+    this.magnetTimer = 0;
+    this.bunnyFrenzyTimer = 0;
     this.invulnTimer = this.isRevived ? INVULN_DURATION_MS : 0;
     this.hasShield = this.isRevived;
+    this.extraLives = Math.min(MAX_EXTRA_LIVES, Math.max(0, Number(data && data.extraLives) || 0));
+    this.doubleJumpAvailable = false;
+    this.unlockedHeroesThisRun = Array.isArray(data && data.unlockedHeroes) ? data.unlockedHeroes.slice() : [];
     this.isPaused = false;
     this.isGameOver = false;
     this.pointerDir = 0;
     this.highestRowY = 0;
     this.currentBiome = getBiomeForHeight(this.maxHeight);
+    this.currentChapter = getChapterForHeight(this.maxHeight);
+    this._chapterBannerQueue = [];
+    this._showingChapterBanner = false;
   }
 
   create() {
@@ -62,11 +75,13 @@ export default class LevelScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(-20);
 
+    this._createSun();
     this._createClouds();
     this._createAnimations();
     this._createParticleManagers();
 
     // Groups
+    this.decor = this.add.group();
     this.platforms = this.add.group();
     this.coins = this.add.group();
     this.powerups = this.add.group();
@@ -95,8 +110,17 @@ export default class LevelScene extends Phaser.Scene {
     this._ensureRowsAhead(baseY - viewH * 1.4);
 
     // Player setup
-    const selectedKey = (this.model && this.model.selectedCharacter) || 'wingman';
-    this.charConfig = CHARACTERS[selectedKey] || CHARACTERS.wingman;
+    this.characterKey = (this.model && this.model.selectedCharacter) || 'wingman';
+    this.charConfig = CHARACTERS[this.characterKey] || CHARACTERS.wingman;
+    this.powerId = this.charConfig.powerId || null;
+
+    // Apply run-start hero powers
+    if (this.powerId === 'alloy_shield') {
+      this.hasShield = true;
+    }
+    if (this.powerId === 'double_jump') {
+      this.doubleJumpAvailable = true;
+    }
 
     this.player = this.physics.add.sprite(viewW / 2, baseY - 64, this.charConfig.atlas, this.charConfig.frame);
     this.player.setScale(this.charConfig.scale);
@@ -116,6 +140,24 @@ export default class LevelScene extends Phaser.Scene {
       .setDepth(9)
       .setVisible(false);
 
+    this.wingLeftSprite = this.add.image(this.player.x - 24, this.player.y, 'all', 'wing_left.png')
+      .setScale(0.34)
+      .setAlpha(0.92)
+      .setDepth(9)
+      .setVisible(false);
+
+    this.wingRightSprite = this.add.image(this.player.x + 24, this.player.y, 'all', 'wing_right.png')
+      .setScale(0.34)
+      .setAlpha(0.92)
+      .setDepth(9)
+      .setVisible(false);
+
+    this.flameAuraSprite = this.add.image(this.player.x, this.player.y + 22, 'all', 'flame.png')
+      .setScale(0.46)
+      .setAlpha(0.9)
+      .setDepth(8)
+      .setVisible(false);
+
     this.shieldSprite = this.add.image(this.player.x, this.player.y, 'all', 'bubble.png')
       .setScale(0.42)
       .setAlpha(0.75)
@@ -123,7 +165,13 @@ export default class LevelScene extends Phaser.Scene {
       .setVisible(this.hasShield);
 
     // Initial upward hop so player immediately feels lively
-    this.player.setVelocityY(PHYSICS.jumpVelocity * (this.isRevived ? 1.15 : 0.92));
+    let launchMult = this.isRevived ? 1.15 : 0.92;
+    if (!this.isRevived && this.powerId === 'sky_surge') {
+      launchMult = 1.48;
+      this.invulnTimer = Math.max(this.invulnTimer, 900);
+      this._showFloatingText(viewW / 2, baseY - 108, 'SKY SURGE!', '#7dd3fc');
+    }
+    this.player.setVelocityY(PHYSICS.jumpVelocity * launchMult);
 
     // Camera tracking highest altitude (never drops down)
     this.cameraTargetY = 0;
@@ -133,6 +181,7 @@ export default class LevelScene extends Phaser.Scene {
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
     this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
+    this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
     this.keyP = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
     this.keyEsc = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
 
@@ -158,6 +207,28 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     this._updateHUD();
+  }
+
+  _createSun() {
+    if (!this.anims.exists('sun_pulse')) {
+      this.anims.create({
+        key: 'sun_pulse',
+        frames: [{ key: 'all', frame: 'sun1.png' }, { key: 'all', frame: 'sun2.png' }],
+        frameRate: 2,
+        repeat: -1,
+      });
+    }
+
+    this.sunSprite = this.add.sprite(this.viewW * 0.78, 96, 'all', 'sun1.png')
+      .setScale(0.45)
+      .setAlpha(0.88)
+      .setScrollFactor(0)
+      .setDepth(-18);
+
+    if (!Motion.reduced(this)) {
+      this.sunSprite.play('sun_pulse');
+      Motion.pulse(this, this.sunSprite, 1.05, 1800);
+    }
   }
 
   _createClouds() {
@@ -218,6 +289,12 @@ export default class LevelScene extends Phaser.Scene {
     makeBurst('coin', 'particle_beige.png', 0.24, 170);
     makeBurst('spring', 'particle_blue.png', 0.3, 240);
     makeBurst('shield', 'particle_blue.png', 0.34, 220);
+    makeBurst('portal_yellow', 'portal_yellowParticle.png', 0.32, 240);
+    makeBurst('portal_orange', 'portal_orangeParticle.png', 0.32, 240);
+    makeBurst('lightning', 'lighting_yellow.png', 0.28, 220);
+    makeBurst('comet', 'flame.png', 0.34, 220);
+    makeBurst('life', 'lifes.png', 0.28, 180);
+    makeBurst('magnet', 'lighting_blue.png', 0.28, 210);
     makeBurst('break_grass', 'particle_green.png', 0.26, 180);
     makeBurst('break_snow', 'particle_blue.png', 0.26, 180);
     makeBurst('break_sand', 'particle_beige.png', 0.26, 180);
@@ -288,6 +365,17 @@ export default class LevelScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: '#fde047',
     }).setScrollFactor(0).setDepth(hudDepth + 1);
+
+    // Extra life heart icons (up to 2)
+    this.hudLifeIcons = [];
+    for (let i = 0; i < MAX_EXTRA_LIVES; i += 1) {
+      const icon = this.add.image(272 + i * 26, 30, 'all', 'lifes.png')
+        .setScale(0.28)
+        .setScrollFactor(0)
+        .setDepth(hudDepth + 1)
+        .setVisible(false);
+      this.hudLifeIcons.push(icon);
+    }
 
     // Combo badge
     this.comboText = this.add.text(this.viewW / 2, 68, '', {
@@ -390,6 +478,9 @@ export default class LevelScene extends Phaser.Scene {
       const row = this.generator.nextRow(this.highestRowY, approxHeight);
       this.highestRowY = row.y;
 
+      for (const d of (row.decor || [])) {
+        this._spawnDecor(d);
+      }
       for (const p of row.platforms) {
         this._spawnPlatform(p);
       }
@@ -403,6 +494,13 @@ export default class LevelScene extends Phaser.Scene {
         this._spawnHazard(h);
       }
     }
+  }
+
+  _spawnDecor(data) {
+    const sprite = this.add.image(data.x, data.y, 'all', data.frame);
+    sprite.setScale(0.32);
+    sprite.setDepth(1);
+    this.decor.add(sprite);
   }
 
   _spawnPlatform(data) {
@@ -420,7 +518,11 @@ export default class LevelScene extends Phaser.Scene {
 
   _spawnCoin(data) {
     const coin = this.add.sprite(data.x, data.y, 'all', data.frame);
-    coin.setScale(data.type === 'carrot' ? 0.44 : 0.36);
+    let scale = 0.36;
+    if (data.type === 'carrot') scale = 0.44;
+    else if (data.type === 'carrot_bundle') scale = 0.42;
+    else if (data.type === 'carrot_normal') scale = 0.4;
+    coin.setScale(scale);
     coin.setDepth(4);
     coin.setData('coinType', data.type);
     if (data.type === 'bronze' || data.type === 'silver' || data.type === 'gold') {
@@ -432,13 +534,20 @@ export default class LevelScene extends Phaser.Scene {
   _spawnPowerup(data) {
     const sprite = this.add.image(data.x, data.y, 'all', data.frame);
     sprite.setDepth(4);
-    if (data.type === 'spring') {
-      sprite.setScale(0.32);
-    } else if (data.type === 'jetpack') {
-      sprite.setScale(0.5);
-    } else {
-      sprite.setScale(0.48);
-    }
+    const scaleMap = {
+      spring: 0.32,
+      mushroom: 0.42,
+      portal: 0.44,
+      lightning: 0.42,
+      magnet: 0.42,
+      comet: 0.44,
+      life: 0.4,
+      wings: 0.44,
+      bunnyFrenzy: 0.44,
+      jetpack: 0.5,
+      bubble: 0.48,
+    };
+    sprite.setScale(scaleMap[data.type] || 0.46);
     sprite.setData('powerType', data.type);
     sprite.setData('used', false);
     this.powerups.add(sprite);
@@ -446,14 +555,20 @@ export default class LevelScene extends Phaser.Scene {
 
   _spawnHazard(data) {
     const hazard = this.add.sprite(data.x, data.y, 'all', data.frame);
-    hazard.setScale(data.type === 'spikeMan' ? 0.32 : 0.3);
+    if (data.type === 'spikeMan') {
+      hazard.setScale(0.32);
+    } else if (data.type === 'cactus' || data.type === 'spikesTop') {
+      hazard.setScale(0.34);
+    } else {
+      hazard.setScale(0.3);
+    }
     hazard.setDepth(5);
     hazard.setData('hazardType', data.type);
     hazard.setData('speed', data.speed || 0);
     hazard.setData('dir', data.dir || 1);
     if (data.type === 'spikeMan') {
       hazard.play('hazard_spikeMan');
-    } else {
+    } else if (data.type === 'spikeBall') {
       hazard.play('hazard_spikeBall');
     }
     this.hazards.add(hazard);
@@ -501,6 +616,94 @@ export default class LevelScene extends Phaser.Scene {
     });
   }
 
+  _showChapterBanner(chapter) {
+    if (!chapter) return;
+    this._chapterBannerQueue.push(chapter);
+    if (!this._showingChapterBanner) {
+      this._processNextChapterBanner();
+    }
+  }
+
+  _processNextChapterBanner() {
+    if (this._chapterBannerQueue.length === 0) {
+      this._showingChapterBanner = false;
+      return;
+    }
+    this._showingChapterBanner = true;
+    const chapter = this._chapterBannerQueue.shift();
+
+    const cardW = Math.min(this.viewW - 32, 390);
+    const cardH = 92;
+    const targetY = this.viewH * 0.21;
+    const startY = Motion.reduced(this) ? targetY : -cardH;
+
+    const container = this.add.container(this.viewW / 2, startY)
+      .setScrollFactor(0)
+      .setDepth(130);
+
+    const bg = this.add.graphics();
+    bg.fillStyle(0x0f172a, 0.88);
+    bg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 16);
+    bg.lineStyle(2, 0x38bdf8, 0.9);
+    bg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 16);
+
+    const title = this.add.text(0, -24, `CH. ${chapter.id}: ${chapter.title.toUpperCase()}`, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#fde047',
+    }).setOrigin(0.5);
+
+    const tagline = this.add.text(0, 0, chapter.tagline, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '11px',
+      color: '#e2e8f0',
+      align: 'center',
+      wordWrap: { width: cardW - 28 },
+    }).setOrigin(0.5);
+
+    const unlock = this.add.text(0, 27, `UNLOCKED: ${chapter.unlockSummary}`, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: '#7dd3fc',
+      align: 'center',
+      wordWrap: { width: cardW - 24 },
+    }).setOrigin(0.5);
+
+    container.add([bg, title, tagline, unlock]);
+
+    if (Motion.reduced(this)) {
+      this.time.delayedCall(2600, () => {
+        container.destroy();
+        this._processNextChapterBanner();
+      });
+      return;
+    }
+
+    this.tweens.add({
+      targets: container,
+      y: targetY,
+      duration: 340,
+      ease: 'Back.Out',
+      onComplete: () => {
+        this.time.delayedCall(2400, () => {
+          this.tweens.add({
+            targets: container,
+            y: -cardH - 16,
+            alpha: 0,
+            duration: 280,
+            ease: 'Cubic.In',
+            onComplete: () => {
+              container.destroy();
+              this._processNextChapterBanner();
+            },
+          });
+        });
+      },
+    });
+  }
+
   _updateBiome(newBiome) {
     if (!newBiome || newBiome.name === this.currentBiome.name) return;
     this.currentBiome = newBiome;
@@ -534,6 +737,12 @@ export default class LevelScene extends Phaser.Scene {
     this.heightText.setText(`${this.maxHeight}m • ${this.currentBiome.name}`);
     this.coinText.setText(`${this.runCoins}`);
 
+    if (Array.isArray(this.hudLifeIcons)) {
+      for (let i = 0; i < this.hudLifeIcons.length; i += 1) {
+        this.hudLifeIcons[i].setVisible(i < this.extraLives);
+      }
+    }
+
     if (this.combo > 1 && this.comboTimer > 0) {
       this.comboText.setText(`x${this.combo} COMBO`);
       this.comboText.setVisible(true);
@@ -542,7 +751,12 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     const status = [];
-    if (this.jetpackTimer > 0) status.push(`JETPACK ${Math.ceil(this.jetpackTimer / 1000)}s`);
+    if (this.cometTimer > 0) status.push(`COMET ${Math.ceil(this.cometTimer / 1000)}s`);
+    else if (this.lightningTimer > 0) status.push(`THUNDER ${Math.ceil(this.lightningTimer / 1000)}s`);
+    else if (this.jetpackTimer > 0) status.push(`JETPACK ${Math.ceil(this.jetpackTimer / 1000)}s`);
+    if (this.wingsTimer > 0) status.push(`WINGS ${Math.ceil(this.wingsTimer / 1000)}s`);
+    if (this.magnetTimer > 0) status.push(`MAGNET ${Math.ceil(this.magnetTimer / 1000)}s`);
+    if (this.bunnyFrenzyTimer > 0) status.push(`FRENZY x2 ${Math.ceil(this.bunnyFrenzyTimer / 1000)}s`);
     if (this.hasShield) status.push('SHIELD');
     if (status.length > 0) {
       this.powerupText.setText(status.join(' • '));
@@ -562,6 +776,34 @@ export default class LevelScene extends Phaser.Scene {
     this._playSound('playClick');
   }
 
+  _isBoosting() {
+    return this.jetpackTimer > 0 || this.lightningTimer > 0 || this.cometTimer > 0;
+  }
+
+  _consumeExtraLifeSave(reason, hazard) {
+    this.extraLives -= 1;
+    this.invulnTimer = INVULN_DURATION_MS + 600;
+    this.doubleJumpAvailable = true;
+
+    if (reason === 'fall') {
+      const cam = this.cameras.main;
+      this.player.y = cam.scrollY + this.viewH - 42;
+      this.player.setVelocityY(PHYSICS.springVelocity);
+      this._playSound('playSpring');
+      this._emitBurst('life', this.player.x, this.player.y, 12);
+    } else {
+      if (hazard && hazard.active) hazard.destroy();
+      this.player.setVelocityY(PHYSICS.jumpVelocity * 1.15);
+      this._playSound('playHurt');
+      this._emitBurst('life', this.player.x, this.player.y, 12);
+      Motion.shake(this, 0.012, 180);
+    }
+
+    Motion.squash(this, this.player, 0.8, 1.26, 180);
+    this._showFloatingText(this.player.x, this.player.y - 32, 'LIFE SAVED!', '#fda4af');
+    this._updateHUD();
+  }
+
   update(time, delta) {
     if (this.isGameOver) return;
 
@@ -575,7 +817,11 @@ export default class LevelScene extends Phaser.Scene {
 
     const dt = delta / 1000;
 
-    // Drift background clouds
+    // Gentle parallax drift for sun & background clouds
+    if (this.sunSprite && !Motion.reduced(this)) {
+      this.sunSprite.x += 4 * dt;
+      if (this.sunSprite.x > this.viewW + 90) this.sunSprite.x = -90;
+    }
     for (const cloud of this.clouds) {
       cloud.x += cloud.getData('speed') * dt;
       if (cloud.x > this.viewW + 100) cloud.x = -100;
@@ -607,10 +853,44 @@ export default class LevelScene extends Phaser.Scene {
       if (this.invulnTimer <= 0) this.player.setAlpha(1);
     }
 
-    // Jetpack flight
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - delta);
+    if (this.bunnyFrenzyTimer > 0) this.bunnyFrenzyTimer = Math.max(0, this.bunnyFrenzyTimer - delta);
+
+    // Tick active upward boost power-ups (Comet, Lightning, Jetpack)
+    let boostVelocity = null;
+    if (this.cometTimer > 0) {
+      this.cometTimer = Math.max(0, this.cometTimer - delta);
+      boostVelocity = boostVelocity === null ? PHYSICS.cometVelocity : Math.min(boostVelocity, PHYSICS.cometVelocity);
+      this.flameAuraSprite.setVisible(true);
+      this.flameAuraSprite.setPosition(this.player.x, this.player.y + 28);
+      if (!Motion.reduced(this)) {
+        this.flameAuraSprite.setScale(0.42 + Math.sin(time * 0.03) * 0.08);
+        if (Math.random() < 0.55) {
+          this._emitBurst('comet', this.player.x, this.player.y + 24, 2);
+        }
+      }
+      if (this.cometTimer <= 0) {
+        this.flameAuraSprite.setVisible(false);
+        this.invulnTimer = Math.max(this.invulnTimer, 600);
+      }
+    } else {
+      this.flameAuraSprite.setVisible(false);
+    }
+
+    if (this.lightningTimer > 0) {
+      this.lightningTimer = Math.max(0, this.lightningTimer - delta);
+      boostVelocity = boostVelocity === null ? PHYSICS.lightningVelocity : Math.min(boostVelocity, PHYSICS.lightningVelocity);
+      if (!Motion.reduced(this) && Math.random() < 0.45) {
+        this._emitBurst('lightning', this.player.x, this.player.y + 18, 2);
+      }
+      if (this.lightningTimer <= 0) {
+        this.invulnTimer = Math.max(this.invulnTimer, 500);
+      }
+    }
+
     if (this.jetpackTimer > 0) {
-      this.jetpackTimer -= delta;
-      this.player.setVelocityY(PHYSICS.jetpackVelocity);
+      this.jetpackTimer = Math.max(0, this.jetpackTimer - delta);
+      boostVelocity = boostVelocity === null ? PHYSICS.jetpackVelocity : Math.min(boostVelocity, PHYSICS.jetpackVelocity);
       this.jetpackSprite.setVisible(true);
       this.jetpackSprite.setPosition(this.player.x + (this.player.flipX ? 12 : -12), this.player.y + 8);
       this.jetpackSprite.setFlipX(this.player.flipX);
@@ -625,6 +905,56 @@ export default class LevelScene extends Phaser.Scene {
       }
     } else {
       this.jetpackSprite.setVisible(false);
+    }
+
+    if (boostVelocity !== null) {
+      this.player.setVelocityY(boostVelocity);
+    }
+
+    // Bunny hero power: 1 mid-air hop on Space / ArrowUp / W
+    if (
+      this.powerId === 'double_jump'
+      && this.doubleJumpAvailable
+      && boostVelocity === null
+      && (
+        Phaser.Input.Keyboard.JustDown(this.cursors.space)
+        || Phaser.Input.Keyboard.JustDown(this.cursors.up)
+        || Phaser.Input.Keyboard.JustDown(this.keyW)
+      )
+    ) {
+      this.doubleJumpAvailable = false;
+      this.player.setVelocityY(PHYSICS.doubleJumpVelocity);
+      Motion.squash(this, this.player, 0.84, 1.22, 140);
+      this._playSound('playBounce');
+      if (this.smokeEmitter && !Motion.reduced(this)) {
+        this.smokeEmitter.emitParticleAt(this.player.x, this.player.y + 20);
+      }
+      this._emitBurst('coin', this.player.x, this.player.y + 18, 5);
+      this._showFloatingText(this.player.x, this.player.y - 24, 'AIR HOP!', '#f9a8d4');
+    }
+
+    // Glide Wings power-up visual + fall speed cap
+    if (this.wingsTimer > 0) {
+      this.wingsTimer = Math.max(0, this.wingsTimer - delta);
+      const flap = Motion.reduced(this) ? 0 : Math.sin(time * 0.018) * 14;
+      this.wingLeftSprite.setVisible(true).setPosition(this.player.x - 24, this.player.y - 2).setAngle(-flap);
+      this.wingRightSprite.setVisible(true).setPosition(this.player.x + 24, this.player.y - 2).setAngle(flap);
+      if (boostVelocity === null && this.player.body.velocity.y > PHYSICS.wingsFallCap) {
+        this.player.setVelocityY(PHYSICS.wingsFallCap);
+      }
+    } else {
+      this.wingLeftSprite.setVisible(false);
+      this.wingRightSprite.setVisible(false);
+    }
+
+    // Wingman hero power: feather glide smoothly caps fall velocity while steering left/right
+    if (
+      this.powerId === 'feather_glide'
+      && moveDir !== 0
+      && boostVelocity === null
+      && this.player.body.velocity.y > 260
+    ) {
+      this.player.setVelocityY(Phaser.Math.Linear(this.player.body.velocity.y, 260, Math.min(1, dt * 10)));
     }
 
     // Shield visual tracking
@@ -646,6 +976,11 @@ export default class LevelScene extends Phaser.Scene {
     const pBottom = this.player.body.bottom;
     const prevBottom = pBottom - this.player.body.velocity.y * dt;
     const isFalling = this.player.body.velocity.y >= 0;
+    const isBoosting = boostVelocity !== null;
+
+    let bounceVelocity = PHYSICS.jumpVelocity;
+    if (this.powerId === 'mega_bounce') bounceVelocity *= 1.2;
+    if (this.bunnyFrenzyTimer > 0) bounceVelocity *= 1.22;
 
     for (const plat of this.platforms.getChildren()) {
       if (plat.getData('type') === 'moving') {
@@ -663,14 +998,15 @@ export default class LevelScene extends Phaser.Scene {
         plat.setData('dir', dir);
       }
 
-      if (isFalling && !plat.getData('broken') && this.jetpackTimer <= 0) {
+      if (isFalling && !plat.getData('broken') && !isBoosting) {
         const halfW = (plat.getData('width') || PHYSICS.platformWidth) / 2 + 12;
         const topY = plat.y - (plat.getData('height') || PHYSICS.platformHeight) / 2;
         const withinX = Math.abs(this.player.x - plat.x) <= halfW;
         const crossedTop = pBottom >= topY - 4 && prevBottom <= topY + 24;
 
         if (withinX && crossedTop) {
-          this.player.setVelocityY(PHYSICS.jumpVelocity);
+          this.player.setVelocityY(bounceVelocity);
+          this.doubleJumpAvailable = true;
           Motion.squash(this, this.player, 1.24, 0.78, 150);
           this._playSound('playBounce');
 
@@ -692,20 +1028,31 @@ export default class LevelScene extends Phaser.Scene {
       }
     }
 
-    // Coin pickups
+    // Coin pickups (with magnet attraction when active)
     for (const coin of this.coins.getChildren().slice()) {
-      const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, coin.x, coin.y);
+      let dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, coin.x, coin.y);
+      if (this.magnetTimer > 0 && dist < PHYSICS.magnetRadius && dist > 1) {
+        const pull = Math.min(dist, 520 * dt);
+        const angle = Math.atan2(this.player.y - coin.y, this.player.x - coin.x);
+        coin.x += Math.cos(angle) * pull;
+        coin.y += Math.sin(angle) * pull;
+        dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, coin.x, coin.y);
+      }
+
       if (dist < 40) {
         const coinType = coin.getData('coinType');
         this.combo = this.comboTimer > 0 ? Math.min(5, this.combo + 1) : 1;
         this.comboTimer = COMBO_WINDOW_MS;
-        const pts = calculateCoinValue(coinType, this.combo);
+        let pts = calculateCoinValue(coinType, this.combo);
+        if (this.powerId === 'sky_surge') pts = Math.round(pts * 1.5);
+        if (this.bunnyFrenzyTimer > 0) pts *= 2;
         this.bonusScore += pts;
         this.runCoins += 1;
 
+        const isCarrot = coinType === 'carrot' || coinType === 'carrot_normal' || coinType === 'carrot_bundle';
         this._playSound('playCoin');
         this._emitBurst('coin', coin.x, coin.y, 8);
-        this._showFloatingText(coin.x, coin.y - 10, `+${pts}`, coinType === 'carrot' ? '#fb923c' : '#fde047');
+        this._showFloatingText(coin.x, coin.y - 10, `+${pts}`, isCarrot ? '#fb923c' : '#fde047');
         coin.destroy();
       }
     }
@@ -721,12 +1068,24 @@ export default class LevelScene extends Phaser.Scene {
           pu.setData('used', true);
           pu.setFrame('spring_out.png');
           this.player.setVelocityY(PHYSICS.springVelocity);
+          this.doubleJumpAvailable = true;
           Motion.squash(this, this.player, 0.78, 1.32, 180);
           this._playSound('playSpring');
           this._emitBurst('spring', pu.x, pu.y, 12);
           this._showFloatingText(pu.x, pu.y - 24, 'BOING!', '#7dd3fc');
         }
-      } else if (dist < 42) {
+      } else if (pType === 'mushroom') {
+        if (isFalling && dist < 48) {
+          pu.setData('used', true);
+          this.player.setVelocityY(PHYSICS.mushroomVelocity);
+          this.doubleJumpAvailable = true;
+          Motion.squash(this, this.player, 0.74, 1.36, 190);
+          Motion.squash(this, pu, 1.34, 0.65, 180);
+          this._playSound('playSpring');
+          this._emitBurst('spring', pu.x, pu.y, 14);
+          this._showFloatingText(pu.x, pu.y - 26, 'SUPER BOUNCE!', '#f472b6');
+        }
+      } else if (dist < 44) {
         pu.setData('used', true);
         if (pType === 'jetpack') {
           this.jetpackTimer = PHYSICS.jetpackDuration;
@@ -740,11 +1099,78 @@ export default class LevelScene extends Phaser.Scene {
           this._emitBurst('shield', pu.x, pu.y, 12);
           this._showFloatingText(pu.x, pu.y - 24, 'SHIELD!', '#a5f3fc');
           pu.destroy();
+        } else if (pType === 'portal') {
+          const isOrange = pu.frame && pu.frame.name === 'portal_orange.png';
+          const burstKey = isOrange ? 'portal_orange' : 'portal_yellow';
+          this._emitBurst(burstKey, pu.x, pu.y, 14);
+          this.player.y -= PHYSICS.portalBoostY;
+          this.player.setVelocityY(PHYSICS.jumpVelocity * 1.1);
+          this.invulnTimer = Math.max(this.invulnTimer, 1100);
+          this.doubleJumpAvailable = true;
+          this._emitBurst(burstKey, this.player.x, this.player.y, 14);
+          if (!Motion.reduced(this)) {
+            this.tweens.add({
+              targets: this.player,
+              angle: 360,
+              duration: 380,
+              ease: 'Cubic.Out',
+              onComplete: () => { this.player.angle = 0; },
+            });
+          }
+          const portalSound = (this.audio && typeof this.audio.playPortal === 'function')
+            ? 'playPortal'
+            : 'playPowerup';
+          this._playSound(portalSound);
+          this._showFloatingText(this.player.x, this.player.y - 28, 'WARP!', isOrange ? '#fdba74' : '#fde047');
+          pu.destroy();
+        } else if (pType === 'lightning') {
+          this.lightningTimer = PHYSICS.lightningDuration;
+          this.invulnTimer = Math.max(this.invulnTimer, PHYSICS.lightningDuration + 400);
+          this._playSound('playPowerup');
+          this._emitBurst('lightning', pu.x, pu.y, 12);
+          this._showFloatingText(pu.x, pu.y - 24, 'THUNDER DASH!', '#fef08a');
+          pu.destroy();
+        } else if (pType === 'wings') {
+          this.wingsTimer = PHYSICS.wingsDuration;
+          this._playSound('playPowerup');
+          this._emitBurst('shield', pu.x, pu.y, 12);
+          this._showFloatingText(pu.x, pu.y - 24, 'GLIDE WINGS!', '#bae6fd');
+          pu.destroy();
+        } else if (pType === 'life') {
+          if (this.extraLives < MAX_EXTRA_LIVES) {
+            this.extraLives += 1;
+            this._showFloatingText(pu.x, pu.y - 24, '+1 LIFE!', '#fda4af');
+          } else {
+            this.bonusScore += 100;
+            this._showFloatingText(pu.x, pu.y - 24, 'MAX LIFE +100!', '#fda4af');
+          }
+          this._playSound('playPowerup');
+          this._emitBurst('life', pu.x, pu.y, 8);
+          pu.destroy();
+        } else if (pType === 'magnet') {
+          this.magnetTimer = PHYSICS.magnetDuration;
+          this._playSound('playPowerup');
+          this._emitBurst('magnet', pu.x, pu.y, 10);
+          this._showFloatingText(pu.x, pu.y - 24, 'COIN MAGNET!', '#60a5fa');
+          pu.destroy();
+        } else if (pType === 'comet') {
+          this.cometTimer = PHYSICS.cometDuration;
+          this.invulnTimer = Math.max(this.invulnTimer, PHYSICS.cometDuration + 500);
+          this._playSound('playPowerup');
+          this._emitBurst('comet', pu.x, pu.y, 14);
+          this._showFloatingText(pu.x, pu.y - 24, 'COMET BOOST!', '#fb923c');
+          pu.destroy();
+        } else if (pType === 'bunnyFrenzy') {
+          this.bunnyFrenzyTimer = PHYSICS.bunnyFrenzyDuration;
+          this._playSound('playPowerup');
+          this._emitBurst('spring', pu.x, pu.y, 12);
+          this._showFloatingText(pu.x, pu.y - 24, 'FRENZY x2!', '#f9a8d4');
+          pu.destroy();
         }
       }
     }
 
-    // Hazards
+    // Hazards (spikeBall, spikeMan, cactus, spikesTop)
     for (const h of this.hazards.getChildren().slice()) {
       if (h.getData('hazardType') === 'spikeMan') {
         const speed = h.getData('speed');
@@ -764,7 +1190,7 @@ export default class LevelScene extends Phaser.Scene {
 
       const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, h.x, h.y);
       if (dist < 34) {
-        if (this.jetpackTimer > 0) {
+        if (isBoosting) {
           this._emitBurst('shield', h.x, h.y, 10);
           h.destroy();
         } else if (this.invulnTimer <= 0) {
@@ -776,6 +1202,8 @@ export default class LevelScene extends Phaser.Scene {
             Motion.shake(this, 0.012, 180);
             this._showFloatingText(this.player.x, this.player.y - 24, 'SHIELD POP!', '#bae6fd');
             h.destroy();
+          } else if (this.extraLives > 0) {
+            this._consumeExtraLifeSave('hazard', h);
           } else {
             this._triggerGameOver('hazard');
             return;
@@ -793,10 +1221,32 @@ export default class LevelScene extends Phaser.Scene {
     const newScrollY = Phaser.Math.Linear(cam.scrollY, this.cameraTargetY, Math.min(1, dt * 8));
     cam.setScroll(0, Math.min(cam.scrollY, newScrollY));
 
-    // Update climbed height & score
+    // Update climbed height, story chapter crossings, & persistent unlocks
     const currentHeight = Math.max(0, Math.round((this.startY - this.player.y) / 10));
     if (currentHeight > this.maxHeight) {
+      const prevHeight = this.maxHeight;
+      const heightDelta = currentHeight - prevHeight;
       this.maxHeight = currentHeight;
+
+      if (this.bunnyFrenzyTimer > 0 && heightDelta > 0) {
+        this.bonusScore += heightDelta;
+      }
+
+      const prevModelMax = this.model ? this.model.maxHeight : 0;
+      if (this.model && typeof this.model.recordHeight === 'function' && this.maxHeight > prevModelMax) {
+        this.model.recordHeight(this.maxHeight);
+      }
+
+      const newlyCrossed = getNewlyCrossedChapters(prevHeight, this.maxHeight);
+      for (const ch of newlyCrossed) {
+        this.currentChapter = ch;
+        this._showChapterBanner(ch);
+        if (ch.heroUnlock && prevModelMax < ch.minHeight && !this.unlockedHeroesThisRun.includes(ch.heroUnlock)) {
+          this.unlockedHeroesThisRun.push(ch.heroUnlock);
+        }
+      }
+      this.currentChapter = getChapterForHeight(this.maxHeight);
+
       const biome = getBiomeForHeight(this.maxHeight);
       this._updateBiome(biome);
     }
@@ -806,19 +1256,25 @@ export default class LevelScene extends Phaser.Scene {
     this._ensureRowsAhead(cam.scrollY - this.viewH * 0.9);
     const cullY = cam.scrollY + this.viewH + 140;
     const cullGroup = (group) => {
+      if (!group) return;
       for (const child of group.getChildren().slice()) {
         if (child.y > cullY) child.destroy();
       }
     };
+    cullGroup(this.decor);
     cullGroup(this.platforms);
     cullGroup(this.coins);
     cullGroup(this.powerups);
     cullGroup(this.hazards);
 
-    // Game over when falling clearly below camera view
+    // Extra life save or game over when falling clearly below camera view
     if (this.player.y > cam.scrollY + this.viewH + 80) {
-      this._triggerGameOver('fall');
-      return;
+      if (this.extraLives > 0) {
+        this._consumeExtraLifeSave('fall');
+      } else {
+        this._triggerGameOver('fall');
+        return;
+      }
     }
 
     this._updateHUD();
@@ -841,6 +1297,9 @@ export default class LevelScene extends Phaser.Scene {
 
     let isNewBest = false;
     if (this.model) {
+      if (typeof this.model.recordHeight === 'function') {
+        this.model.recordHeight(this.maxHeight);
+      }
       if (typeof this.model.recordScore === 'function') {
         isNewBest = Boolean(this.model.recordScore(this.score));
       }
@@ -858,6 +1317,8 @@ export default class LevelScene extends Phaser.Scene {
       isNewBest,
       canRevive: this.canRevive,
       biomeName: this.currentBiome.name,
+      chapterId: this.currentChapter ? this.currentChapter.id : 1,
+      unlockedHeroes: this.unlockedHeroesThisRun.slice(),
     }, 240);
   }
 }
