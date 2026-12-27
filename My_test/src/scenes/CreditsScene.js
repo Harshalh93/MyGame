@@ -29,7 +29,7 @@ export default class CreditsScene extends Phaser.Scene {
     veil.fillRect(0, 0, width, height)
 
     const cardW = Math.min(370, width - 36)
-    const cardH = Math.min(480, height - 80)
+    const cardH = Math.min(530, height - 60)
     const panel = this.add.container(cx, cy)
 
     const cardBg = this.add.graphics()
@@ -126,16 +126,16 @@ export default class CreditsScene extends Phaser.Scene {
       'Music: TownTheme.mp3'
     ]
 
-    const body = this.add.text(0, badgeY + 128, lines.join('\n'), {
+    const body = this.add.text(0, badgeY + badgeH / 2 + 22, lines.join('\n'), {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '14px',
+      fontSize: '13px',
       color: '#e2e8f0',
       align: 'center',
-      lineSpacing: 6,
+      lineSpacing: 5,
       wordWrap: { width: cardW - 44 }
-    }).setOrigin(0.5)
+    }).setOrigin(0.5, 0)
 
-    const backBtn = new Button(this, 0, cardH / 2 - 46, 'blueButton1', 'blueButton2', 'BACK', 'Title', {
+    const backBtn = new Button(this, 0, cardH / 2 - 42, 'blueButton1', 'blueButton2', 'BACK', 'Title', {
       fontSize: '20px',
       scaleX: 0.95,
       scaleY: 0.92

@@ -743,10 +743,9 @@ export default class TitleScene extends Phaser.Scene {
 
       const actStory = this.add.text(-rowW / 2 + 10, ry + 8, act.story, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '8.5px',
+        fontSize: '8px',
         color: unlocked ? '#cbd5e1' : '#64748b',
-        wordWrap: { width: rowW - 20 },
-        maxLines: 2
+        wordWrap: { width: rowW - 20 }
       }).setOrigin(0, 0.5)
 
       children.push(rowBg, actTitle, actBadge, actStory)
