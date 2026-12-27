@@ -170,6 +170,48 @@ export default class AudioManager {
     }
   }
 
+  playShoot () {
+    try {
+      this._tone({ freq: 780, endFreq: 320, duration: 0.09, type: 'square', volume: 0.09, delay: 0 })
+      this._tone({ freq: 1120, endFreq: 480, duration: 0.07, type: 'triangle', volume: 0.07, delay: 0.02 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playStomp () {
+    try {
+      this._tone({ freq: 210, endFreq: 72, duration: 0.12, type: 'triangle', volume: 0.18, delay: 0 })
+      this._tone({ freq: 320, endFreq: 560, duration: 0.1, type: 'sine', volume: 0.1, delay: 0.04 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playLevelUp () {
+    try {
+      this._tone({ freq: 440, duration: 0.09, type: 'triangle', volume: 0.13, delay: 0 })
+      this._tone({ freq: 554.37, duration: 0.09, type: 'triangle', volume: 0.13, delay: 0.07 })
+      this._tone({ freq: 659.25, duration: 0.09, type: 'triangle', volume: 0.14, delay: 0.14 })
+      this._tone({ freq: 880, duration: 0.24, type: 'sine', volume: 0.16, delay: 0.21 })
+      this._tone({ freq: 1108.73, duration: 0.22, type: 'sine', volume: 0.1, delay: 0.25 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
+  playActClear () {
+    try {
+      this._tone({ freq: 523.25, duration: 0.11, type: 'triangle', volume: 0.14, delay: 0 })
+      this._tone({ freq: 659.25, duration: 0.11, type: 'triangle', volume: 0.14, delay: 0.09 })
+      this._tone({ freq: 783.99, duration: 0.11, type: 'triangle', volume: 0.15, delay: 0.18 })
+      this._tone({ freq: 1046.5, duration: 0.18, type: 'triangle', volume: 0.16, delay: 0.27 })
+      this._tone({ freq: 1318.5, duration: 0.34, type: 'sine', volume: 0.15, delay: 0.36 })
+    } catch (_) {
+      // Ignore Web Audio errors cleanly.
+    }
+  }
+
   syncMusic (scene) {
     if (!scene || !scene.sound) return
 

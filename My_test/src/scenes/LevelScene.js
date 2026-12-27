@@ -41,6 +41,8 @@ export default class LevelScene extends Phaser.Scene {
     this.extraLives = Math.min(MAX_EXTRA_LIVES, Math.max(0, Number(data && data.extraLives) || 0));
     this.doubleJumpAvailable = false;
     this.unlockedHeroesThisRun = Array.isArray(data && data.unlockedHeroes) ? data.unlockedHeroes.slice() : [];
+    this.unlockedActsThisRun = Array.isArray(data && data.unlockedActs) ? data.unlockedActs.slice() : [];
+    this.floor6Unlocked = this.maxHeight >= 2500;
     this.isPaused = false;
     this.isGameOver = false;
     this.pointerDir = 0;
@@ -704,6 +706,60 @@ export default class LevelScene extends Phaser.Scene {
     });
   }
 
+  _showFloor6Banner(message = 'FLOOR 6! SPEED UP • ACT II UNLOCKED: PINK BUNNY QUEST!') {
+    const cardW = Math.min(this.viewW - 24, 430);
+    const cardH = 68;
+    const targetY = this.viewH * 0.14;
+    const startY = Motion.reduced(this) ? targetY : -cardH;
+
+    const container = this.add.container(this.viewW / 2, startY)
+      .setScrollFactor(0)
+      .setDepth(140);
+
+    const bg = this.add.graphics();
+    bg.fillStyle(0x451a03, 0.94);
+    bg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 16);
+    bg.lineStyle(2.5, 0xfde047, 1);
+    bg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 16);
+
+    const label = this.add.text(0, 0, message, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: '#fef08a',
+      align: 'center',
+      wordWrap: { width: cardW - 24 },
+      stroke: '#0f172a',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+
+    container.add([bg, label]);
+
+    if (Motion.reduced(this)) {
+      this.time.delayedCall(3400, () => container.destroy());
+      return;
+    }
+
+    this.tweens.add({
+      targets: container,
+      y: targetY,
+      duration: 360,
+      ease: 'Back.Out',
+      onComplete: () => {
+        this.time.delayedCall(3200, () => {
+          this.tweens.add({
+            targets: container,
+            y: -cardH - 18,
+            alpha: 0,
+            duration: 320,
+            ease: 'Cubic.In',
+            onComplete: () => container.destroy(),
+          });
+        });
+      },
+    });
+  }
+
   _updateBiome(newBiome) {
     if (!newBiome || newBiome.name === this.currentBiome.name) return;
     this.currentBiome = newBiome;
@@ -827,13 +883,36 @@ export default class LevelScene extends Phaser.Scene {
       if (cloud.x > this.viewW + 100) cloud.x = -100;
     }
 
-    // Horizontal input (keyboard overrides pointer)
+    // Horizontal input (keyboard overrides gamepad & pointer)
     let moveDir = 0;
     if (this.cursors.left.isDown || this.keyA.isDown) moveDir -= 1;
     if (this.cursors.right.isDown || this.keyD.isDown) moveDir += 1;
+
+    // Optional Gamepad steering for TV / controller players
+    let padJumpJustPressed = false;
+    if (this.input && this.input.gamepad && this.input.gamepad.total > 0) {
+      const pad = this.input.gamepad.getPad(0);
+      if (pad) {
+        if (moveDir === 0) {
+          if (pad.left) moveDir = -1;
+          else if (pad.right) moveDir = 1;
+          else if (pad.leftStick && Math.abs(pad.leftStick.x) > 0.2) {
+            moveDir = Math.max(-1, Math.min(1, pad.leftStick.x));
+          }
+        }
+        if (pad.A) {
+          padJumpJustPressed = !this._padJumpPrev;
+          this._padJumpPrev = true;
+        } else {
+          this._padJumpPrev = false;
+        }
+      }
+    }
+
     if (moveDir === 0) moveDir = this.pointerDir;
 
-    this.player.setVelocityX(moveDir * PHYSICS.moveSpeed);
+    const speedMult = this.floor6Unlocked ? 1.18 : 1;
+    this.player.setVelocityX(moveDir * PHYSICS.moveSpeed * speedMult);
     if (moveDir < 0) this.player.setFlipX(true);
     else if (moveDir > 0) this.player.setFlipX(false);
 
@@ -920,6 +999,7 @@ export default class LevelScene extends Phaser.Scene {
         Phaser.Input.Keyboard.JustDown(this.cursors.space)
         || Phaser.Input.Keyboard.JustDown(this.cursors.up)
         || Phaser.Input.Keyboard.JustDown(this.keyW)
+        || padJumpJustPressed
       )
     ) {
       this.doubleJumpAvailable = false;
@@ -984,7 +1064,7 @@ export default class LevelScene extends Phaser.Scene {
 
     for (const plat of this.platforms.getChildren()) {
       if (plat.getData('type') === 'moving') {
-        const speed = plat.getData('speed');
+        const speed = plat.getData('speed') * (this.floor6Unlocked ? 1.35 : 1);
         let dir = plat.getData('dir');
         const halfW = (plat.getData('width') || PHYSICS.platformWidth) / 2;
         plat.x += speed * dir * dt;
@@ -1247,6 +1327,20 @@ export default class LevelScene extends Phaser.Scene {
       }
       this.currentChapter = getChapterForHeight(this.maxHeight);
 
+      if (!this.floor6Unlocked && prevHeight < 2500 && this.maxHeight >= 2500) {
+        this.floor6Unlocked = true;
+        const newlyUnlockedAct = this.model?.unlockAct?.('act2_bunny');
+        if (newlyUnlockedAct && !this.unlockedActsThisRun.includes('act2_bunny')) {
+          this.unlockedActsThisRun.push('act2_bunny');
+        }
+        this._showFloor6Banner('FLOOR 6! SPEED UP • ACT II UNLOCKED: PINK BUNNY QUEST!');
+        const clearSound = (this.audio && typeof this.audio.playActClear === 'function')
+          ? 'playActClear'
+          : 'playChapterUp';
+        this._playSound(clearSound);
+        Motion.shake(this, 0.008, 220);
+      }
+
       const biome = getBiomeForHeight(this.maxHeight);
       this._updateBiome(biome);
     }
@@ -1318,7 +1412,9 @@ export default class LevelScene extends Phaser.Scene {
       canRevive: this.canRevive,
       biomeName: this.currentBiome.name,
       chapterId: this.currentChapter ? this.currentChapter.id : 1,
+      actKey: 'act1_wingman',
       unlockedHeroes: this.unlockedHeroesThisRun.slice(),
+      unlockedActs: this.unlockedActsThisRun.slice(),
     }, 240);
   }
 }

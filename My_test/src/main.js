@@ -8,6 +8,7 @@ import BootScene from './scenes/BootScene.js';
 import PreloaderScene from './scenes/PreloaderScene.js';
 import TitleScene from './scenes/TitleScene.js';
 import LevelScene from './scenes/LevelScene.js';
+import RunnerScene from './scenes/RunnerScene.js';
 import OptionsScene from './scenes/OptionsScene.js';
 import CreditsScene from './scenes/CreditsScene.js';
 import GameOver from './scenes/GameOver.js';
@@ -22,6 +23,9 @@ const config = {
   width: 480,
   height: 854,
   backgroundColor: '#0f172a',
+  input: {
+    gamepad: true,
+  },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -38,6 +42,7 @@ const config = {
     PreloaderScene,
     TitleScene,
     LevelScene,
+    RunnerScene,
     OptionsScene,
     CreditsScene,
     GameOver,

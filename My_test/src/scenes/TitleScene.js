@@ -1,14 +1,25 @@
 import Phaser from '../lib/phaser.js'
 import Button from '../Config/Button.js'
 import Motion from '../Config/Motion.js'
+import { detectCurrentScreenProfile } from '../Config/Responsive.js'
 import { CHARACTERS, CHARACTER_ORDER } from '../game/constants.js'
 import { STORY_CHAPTERS, getNextMilestone, getChapterForHeight } from '../game/story.js'
+import { ACT_ORDER, STORY_ACTS, getActConfig } from '../game/rpg.js'
+
+const ACT_SHORT_LABELS = {
+  act1_wingman: 'I: Sky',
+  act2_bunny: 'II: Bunny',
+  act3_robot: 'III: Robot',
+  act4_flyman: 'IV: FlyMan'
+}
 
 export default class TitleScene extends Phaser.Scene {
   constructor () {
     super('Title')
     this._clouds = []
     this._pickerCards = {}
+    this._actCards = {}
+    this._selectedActKey = 'act1_wingman'
     this._codexModal = null
     this._codexBlocker = null
     this._teaserTimer = null
@@ -18,6 +29,8 @@ export default class TitleScene extends Phaser.Scene {
     this._isTransitioning = false
     this._clouds = []
     this._pickerCards = {}
+    this._actCards = {}
+    this._selectedActKey = 'act1_wingman'
     this._codexModal = null
     this._codexBlocker = null
     this._teaserTimer = null
@@ -111,15 +124,15 @@ export default class TitleScene extends Phaser.Scene {
     }).setOrigin(0.5)
 
     // 5-Hero Picker fitting cleanly inside 480px width
-    const pickerY = Math.max(titleY + 126, height * 0.39)
+    const pickerY = Math.max(titleY + 114, height * 0.34)
     const cardGap = 8
     const sidePadding = 28
     const cardW = Math.min(82, Math.max(58, Math.floor((width - sidePadding - cardGap * 4) / 5)))
-    const cardH = 92
+    const cardH = 88
     const totalRowW = cardW * 5 + cardGap * 4
     const startX = cx - totalRowW / 2 + cardW / 2
 
-    const pickerLabel = this.add.text(cx, pickerY - cardH / 2 - 16, 'CHOOSE HERO', {
+    const pickerLabel = this.add.text(cx, pickerY - cardH / 2 - 15, 'CHOOSE HERO', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '12px',
       fontStyle: 'bold',
@@ -176,11 +189,11 @@ export default class TitleScene extends Phaser.Scene {
     })
 
     // Power badge below hero row
-    const powerBadgeY = pickerY + cardH / 2 + 24
+    const powerBadgeY = pickerY + cardH / 2 + 22
     this._powerBadgeBg = this.add.graphics()
     this._powerBadgeText = this.add.text(0, 0, '', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '12px',
+      fontSize: '11.5px',
       fontStyle: 'bold',
       color: '#fef08a',
       align: 'center',
@@ -188,8 +201,8 @@ export default class TitleScene extends Phaser.Scene {
     }).setOrigin(0.5)
     const powerBadge = this.add.container(cx, powerBadgeY, [this._powerBadgeBg, this._powerBadgeText])
 
-    // Inline teaser text (shown when clicking a locked hero)
-    const teaserY = powerBadgeY + 26
+    // Inline teaser text (shown when clicking a locked hero or locked act)
+    const teaserY = powerBadgeY + 24
     this._teaserText = this.add.text(cx, teaserY, '', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '11.5px',
@@ -205,16 +218,92 @@ export default class TitleScene extends Phaser.Scene {
     this._inspectedHeroId = activeId
     this._refreshPicker(activeId, activeId)
 
+    // Compact 4-Act selector strip right above PLAY
+    const actsLabelY = teaserY + 26
+    const actsLabel = this.add.text(cx, actsLabelY, 'ACTS • CHRONICLES', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '11px',
+      fontStyle: 'bold',
+      color: '#bae6fd',
+      stroke: '#0c2440',
+      strokeThickness: 2
+    }).setOrigin(0.5)
+
+    const actsY = actsLabelY + 30
+    const actGap = 6
+    const actCardW = Math.min(104, Math.max(76, Math.floor((width - 28 - actGap * 3) / 4)))
+    const actCardH = 40
+    const totalActsW = actCardW * 4 + actGap * 3
+    const actsStartX = cx - totalActsW / 2 + actCardW / 2
+    const actNodes = []
+
+    ACT_ORDER.forEach((actKey, idx) => {
+      const act = STORY_ACTS[actKey]
+      if (!act) return
+      const unlocked = model && typeof model.isActUnlocked === 'function'
+        ? model.isActUnlocked(actKey)
+        : actKey === 'act1_wingman'
+      const card = this._createActCard(
+        actsStartX + idx * (actCardW + actGap),
+        actsY,
+        actCardW,
+        actCardH,
+        act,
+        unlocked,
+        () => {
+          if (audio && typeof audio.playClick === 'function') audio.playClick()
+          if (unlocked) {
+            this._selectedActKey = act.key
+            this._clearTeaser()
+            this._refreshActStrip()
+            if (act.key === 'act1_wingman') {
+              this._showTeaser('Act I: Sky Ascent — Vertical Jumper (Reach Floor 6: 2500m)', '#bae6fd')
+            } else {
+              this._showTeaser(`${act.title} — ${act.subtitle}`, '#fef08a')
+            }
+          } else {
+            const reqText = act.key === 'act2_bunny'
+              ? 'Reach Floor 6 (2500m) in Act I to unlock Pink Bunny Quest!'
+              : `${act.unlockRequirement} to unlock ${act.title}!`
+            this._showTeaser(reqText, '#fca5a5')
+            const actObj = this._actCards[act.key]
+            if (actObj && !Motion.reduced(this)) {
+              this.tweens.killTweensOf(actObj.container)
+              this.tweens.add({
+                targets: actObj.container,
+                x: actObj.baseX + 3,
+                duration: 45,
+                yoyo: true,
+                repeat: 2,
+                ease: 'Sine.InOut',
+                onComplete: () => actObj.container.setX(actObj.baseX)
+              })
+            }
+          }
+        }
+      )
+      this._actCards[actKey] = card
+      actNodes.push(card.container)
+    })
+    this._refreshActStrip()
+
     // Action buttons
-    const playY = Math.min(height - 178, Math.max(teaserY + 46, height * 0.62))
-    const playBtn = new Button(this, cx, playY, 'blueButton1', 'blueButton2', 'PLAY', 'Level', {
+    const playY = Math.min(height - 186, Math.max(actsY + 62, height * 0.64))
+    const playBtn = new Button(this, cx, playY, 'blueButton1', 'blueButton2', 'PLAY', () => {
+      const act = getActConfig(this._selectedActKey)
+      if (act.sceneKey === 'Runner') {
+        Motion.fadeToScene(this, 'Runner', { actKey: act.key })
+      } else {
+        Motion.fadeToScene(this, 'Level', { actKey: act.key })
+      }
+    }, {
       fontSize: '28px',
       scaleX: 1.15,
       scaleY: 1.18,
       tint: 0x38bdf8
     })
 
-    const secondaryY = playY + 64
+    const secondaryY = playY + 62
     const sideOffset = Math.min(88, width * 0.19)
     const storyBtn = new Button(this, cx - sideOffset, secondaryY, 'blueButton1', 'blueButton2', 'STORY', () => {
       this._openStoryCodex(maxHeight)
@@ -231,11 +320,23 @@ export default class TitleScene extends Phaser.Scene {
       scaleY: 0.9
     })
 
-    const creditsBtn = new Button(this, cx, secondaryY + 54, 'blueButton1', 'blueButton2', 'CREDITS', 'Credits', {
+    const creditsBtn = new Button(this, cx, secondaryY + 52, 'blueButton1', 'blueButton2', 'CREDITS', 'Credits', {
       fontSize: '16px',
       scaleX: 0.84,
       scaleY: 0.86
     })
+
+    // Crisp tiny control hint adapted from current screen profile
+    const profile = detectCurrentScreenProfile()
+    const controlHint = this.add.text(cx, Math.min(height - 18, secondaryY + 98), profile.controlHint || 'Touch / Keys', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: profile.compactHud ? '9.5px' : '10.5px',
+      fontStyle: 'bold',
+      color: '#cbd5e1',
+      stroke: '#0c2440',
+      strokeThickness: 2,
+      align: 'center'
+    }).setOrigin(0.5).setAlpha(0.88)
 
     // Subtle entrance & idle pulse
     if (!Motion.reduced(this)) {
@@ -250,11 +351,14 @@ export default class TitleScene extends Phaser.Scene {
       pickerLabel,
       ...pickerNodes,
       powerBadge,
+      actsLabel,
+      ...actNodes,
       playBtn,
       storyBtn,
       optionsBtn,
-      creditsBtn
-    ], 35, 30)
+      creditsBtn,
+      controlHint
+    ], 30, 26)
 
     Motion.pulse(this, playBtn, 1.035, 950)
 
@@ -439,12 +543,74 @@ export default class TitleScene extends Phaser.Scene {
     }
   }
 
-  _showTeaser (msg) {
+  _createActCard (x, y, w, h, act, unlocked, onTap) {
+    const container = this.add.container(x, y)
+    const bg = this.add.graphics()
+
+    const shortLabel = ACT_SHORT_LABELS[act.key] || `Act ${act.actNumber}`
+    const title = this.add.text(0, -6, shortLabel, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: w < 86 ? '10px' : '11px',
+      fontStyle: 'bold',
+      color: unlocked ? '#ffffff' : '#64748b',
+      stroke: '#0c2440',
+      strokeThickness: 2
+    }).setOrigin(0.5)
+
+    const status = this.add.text(0, 9, unlocked ? (act.genre === 'flight' ? 'FLIGHT' : act.genre.toUpperCase()) : 'LOCKED', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '8.5px',
+      fontStyle: 'bold',
+      color: unlocked ? '#bae6fd' : '#f59e0b'
+    }).setOrigin(0.5)
+
+    const hit = this.add.zone(0, 0, w, h).setInteractive({ useHandCursor: true })
+    hit.on('pointerdown', onTap)
+
+    container.add([bg, title, status, hit])
+    return { container, bg, w, h, title, status, unlocked, baseX: x, act }
+  }
+
+  _refreshActStrip () {
+    Object.keys(this._actCards).forEach((key) => {
+      const card = this._actCards[key]
+      const isSelected = key === this._selectedActKey && card.unlocked
+      card.bg.clear()
+      if (isSelected) {
+        card.bg.fillStyle(0x0ea5e9, 0.72)
+        card.bg.fillRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.bg.lineStyle(2.5, 0xfbbf24, 1)
+        card.bg.strokeRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.title.setColor('#fef08a')
+        card.status.setColor('#ffffff')
+        card.container.setScale(1.04)
+      } else if (card.unlocked) {
+        card.bg.fillStyle(0x0c2440, 0.74)
+        card.bg.fillRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.bg.lineStyle(1.5, 0x38bdf8, 0.55)
+        card.bg.strokeRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.title.setColor('#e2e8f0')
+        card.status.setColor('#7dd3fc')
+        card.container.setScale(0.98)
+      } else {
+        card.bg.fillStyle(0x060f1f, 0.8)
+        card.bg.fillRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.bg.lineStyle(1.2, 0x334155, 0.8)
+        card.bg.strokeRoundedRect(-card.w / 2, -card.h / 2, card.w, card.h, 10)
+        card.title.setColor('#64748b')
+        card.status.setColor('#f59e0b')
+        card.container.setScale(0.96)
+      }
+    })
+  }
+
+  _showTeaser (msg, color = '#fca5a5') {
     if (!this._teaserText) return
     if (this._teaserTimer) {
       this._teaserTimer.remove()
       this._teaserTimer = null
     }
+    this._teaserText.setColor(color)
     this._teaserText.setText(msg)
     this._teaserText.setAlpha(1)
     if (!Motion.reduced(this)) {
@@ -496,8 +662,8 @@ export default class TitleScene extends Phaser.Scene {
     blocker.on('pointerdown', () => this._closeStoryCodex())
     this._codexBlocker = blocker
 
-    const modalW = Math.min(440, width - 24)
-    const modalH = Math.min(640, height - 30)
+    const modalW = Math.min(448, width - 18)
+    const modalH = Math.min(760, height - 20)
     const modal = this.add.container(cx, cy).setDepth(101)
     this._codexModal = modal
 
@@ -510,61 +676,118 @@ export default class TitleScene extends Phaser.Scene {
     // Intercept clicks inside modal so they don't close it
     const panelHit = this.add.zone(0, 0, modalW, modalH).setInteractive()
 
+    const model = this.registry.get('model')
     const currentChapter = getChapterForHeight(maxHeight)
-    const heading = this.add.text(0, -modalH / 2 + 28, 'STORY CODEX', {
+    const heading = this.add.text(0, -modalH / 2 + 24, 'SKYBOUNCE CHRONICLES', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '22px',
+      fontSize: '19px',
       fontStyle: 'bold',
       color: '#fde047',
       stroke: '#061124',
       strokeThickness: 4
     }).setOrigin(0.5)
 
-    const sub = this.add.text(0, -modalH / 2 + 52, `Best: ${maxHeight}m • Ch.${currentChapter.id} ${currentChapter.title}`, {
+    const sub = this.add.text(0, -modalH / 2 + 45, `Best: ${maxHeight}m • Ch.${currentChapter.id} ${currentChapter.title}`, {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '12px',
+      fontSize: '11px',
       fontStyle: 'bold',
       color: '#93c5fd'
     }).setOrigin(0.5)
 
     const children = [panelBg, panelHit, heading, sub]
+    const rowW = modalW - 28
 
-    // Next Milestone progress bar
+    // Section 1: 4-Act Multi-Genre Saga
+    let cursorY = -modalH / 2 + 64
+    const sagaHeading = this.add.text(-rowW / 2, cursorY, '4-ACT SAGA', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0, 0.5)
+    children.push(sagaHeading)
+    cursorY += 12
+
+    const actRowH = 54
+    const actRowGap = 5
+    ACT_ORDER.forEach((actKey) => {
+      const act = STORY_ACTS[actKey]
+      if (!act) return
+      const unlocked = model && typeof model.isActUnlocked === 'function'
+        ? model.isActUnlocked(actKey)
+        : actKey === 'act1_wingman'
+      const hero = CHARACTERS[act.heroKey]
+      const heroLabel = hero ? hero.label : act.heroKey
+      const ry = cursorY + actRowH / 2
+
+      const rowBg = this.add.graphics()
+      rowBg.fillStyle(unlocked ? 0x13325b : 0x071224, 0.96)
+      rowBg.fillRoundedRect(-rowW / 2, ry - actRowH / 2, rowW, actRowH, 10)
+      rowBg.lineStyle(1.4, unlocked ? 0x38bdf8 : 0x334155, unlocked ? 0.9 : 0.7)
+      rowBg.strokeRoundedRect(-rowW / 2, ry - actRowH / 2, rowW, actRowH, 10)
+
+      const actTitle = this.add.text(-rowW / 2 + 10, ry - actRowH / 2 + 12, `${act.title} • ${act.genre.toUpperCase()} • ${heroLabel}`, {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '10.5px',
+        fontStyle: 'bold',
+        color: unlocked ? '#ffffff' : '#94a3b8'
+      }).setOrigin(0, 0.5)
+
+      const statusText = unlocked ? 'UNLOCKED' : act.unlockLabel.toUpperCase()
+      const actBadge = this.add.text(rowW / 2 - 10, ry - actRowH / 2 + 12, statusText, {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: unlocked ? '#4ade80' : '#f59e0b'
+      }).setOrigin(1, 0.5)
+
+      const actStory = this.add.text(-rowW / 2 + 10, ry + 8, act.story, {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '8.5px',
+        color: unlocked ? '#cbd5e1' : '#64748b',
+        wordWrap: { width: rowW - 20 },
+        maxLines: 2
+      }).setOrigin(0, 0.5)
+
+      children.push(rowBg, actTitle, actBadge, actStory)
+      cursorY += actRowH + actRowGap
+    })
+
+    // Section 2: Next Milestone progress bar
     const milestone = getNextMilestone(maxHeight)
-    const barW = modalW - 40
-    const barH = 12
-    const barSectionY = -modalH / 2 + 86
+    const barW = modalW - 36
+    const barH = 10
+    const barSectionY = cursorY + 14
 
     const barLabelText = milestone
       ? `NEXT: Ch.${milestone.chapter.id} ${milestone.chapter.title} (${milestone.chapter.minHeight}m) — ${milestone.remaining}m left`
       : 'ALL 6 SKIES CONQUERED!'
-    const barLabel = this.add.text(0, barSectionY - 12, barLabelText, {
+    const barLabel = this.add.text(0, barSectionY - 9, barLabelText, {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '10.5px',
+      fontSize: '9.5px',
       fontStyle: 'bold',
       color: milestone ? '#e2e8f0' : '#fde047'
     }).setOrigin(0.5)
 
     const barTrack = this.add.graphics()
     barTrack.fillStyle(0x061020, 0.95)
-    barTrack.fillRoundedRect(-barW / 2, barSectionY, barW, barH, 6)
+    barTrack.fillRoundedRect(-barW / 2, barSectionY, barW, barH, 5)
     barTrack.lineStyle(1, 0x334155, 0.9)
-    barTrack.strokeRoundedRect(-barW / 2, barSectionY, barW, barH, 6)
+    barTrack.strokeRoundedRect(-barW / 2, barSectionY, barW, barH, 5)
 
     const fillPct = milestone ? Math.max(0.02, milestone.progress) : 1
     const barFill = this.add.graphics()
     barFill.fillStyle(milestone ? 0x38bdf8 : 0xfbbf24, 1)
-    barFill.fillRoundedRect(-barW / 2 + 2, barSectionY + 2, (barW - 4) * fillPct, barH - 4, 4)
+    barFill.fillRoundedRect(-barW / 2 + 2, barSectionY + 2, (barW - 4) * fillPct, barH - 4, 3)
 
     children.push(barLabel, barTrack, barFill)
 
-    // Chapter list (all 6 chapters)
-    const listTop = barSectionY + 26
-    const listBottom = modalH / 2 - 68
-    const availH = Math.max(240, listBottom - listTop)
-    const rowGap = 6
+    // Section 3: 6 Sky Chapters compact list
+    const listTop = barSectionY + 20
+    const listBottom = modalH / 2 - 60
+    const availH = Math.max(180, listBottom - listTop)
+    const rowGap = 4
     const rowH = Math.floor((availH - rowGap * (STORY_CHAPTERS.length - 1)) / STORY_CHAPTERS.length)
-    const rowW = modalW - 32
 
     STORY_CHAPTERS.forEach((ch, idx) => {
       const unlocked = maxHeight >= ch.minHeight
@@ -573,54 +796,45 @@ export default class TitleScene extends Phaser.Scene {
 
       const rowBg = this.add.graphics()
       rowBg.fillStyle(unlocked ? (isCurrent ? 0x133863 : 0x0f2b4d) : 0x071224, 0.95)
-      rowBg.fillRoundedRect(-rowW / 2, ry - rowH / 2, rowW, rowH, 10)
-      rowBg.lineStyle(isCurrent ? 2 : 1.2, unlocked ? (isCurrent ? 0xfbbf24 : 0x38bdf8) : 0x334155, unlocked ? 0.9 : 0.7)
-      rowBg.strokeRoundedRect(-rowW / 2, ry - rowH / 2, rowW, rowH, 10)
+      rowBg.fillRoundedRect(-rowW / 2, ry - rowH / 2, rowW, rowH, 8)
+      rowBg.lineStyle(isCurrent ? 1.8 : 1, unlocked ? (isCurrent ? 0xfbbf24 : 0x38bdf8) : 0x334155, unlocked ? 0.9 : 0.7)
+      rowBg.strokeRoundedRect(-rowW / 2, ry - rowH / 2, rowW, rowH, 8)
 
       const statusText = unlocked ? (isCurrent ? 'ACTIVE' : 'OPEN') : `LOCKED ${ch.minHeight}m`
       const statusColor = unlocked ? (isCurrent ? '#fde047' : '#38bdf8') : '#94a3b8'
 
-      const chTitle = this.add.text(-rowW / 2 + 12, ry - rowH / 2 + 13, `Ch.${ch.id} ${ch.title} (${ch.biome})`, {
+      const chTitle = this.add.text(-rowW / 2 + 10, ry - rowH / 2 + 11, `Ch.${ch.id} ${ch.title} (${ch.biome})`, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '12px',
+        fontSize: '10.5px',
         fontStyle: 'bold',
         color: unlocked ? '#ffffff' : '#94a3b8'
       }).setOrigin(0, 0.5)
 
-      const badge = this.add.text(rowW / 2 - 12, ry - rowH / 2 + 13, statusText, {
+      const badge = this.add.text(rowW / 2 - 10, ry - rowH / 2 + 11, statusText, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '9.5px',
+        fontSize: '8.5px',
         fontStyle: 'bold',
         color: statusColor
       }).setOrigin(1, 0.5)
 
       const descLine = unlocked ? ch.tagline : `Reach ${ch.minHeight}m • ${ch.unlockSummary}`
-      const chDesc = this.add.text(-rowW / 2 + 12, ry + 3, descLine, {
+      const chDesc = this.add.text(-rowW / 2 + 10, ry + 7, descLine, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '9.5px',
+        fontSize: '8.5px',
         color: unlocked ? '#cbd5e1' : '#64748b',
-        wordWrap: { width: rowW - 24 }
+        wordWrap: { width: rowW - 20 },
+        maxLines: 1
       }).setOrigin(0, 0.5)
 
       children.push(rowBg, chTitle, badge, chDesc)
-
-      if (unlocked && rowH >= 58) {
-        const unlocksLine = this.add.text(-rowW / 2 + 12, ry + rowH / 2 - 10, `Unlocks: ${ch.unlockSummary}`, {
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '9px',
-          fontStyle: 'bold',
-          color: '#7dd3fc'
-        }).setOrigin(0, 0.5)
-        children.push(unlocksLine)
-      }
     })
 
-    const closeBtn = new Button(this, 0, modalH / 2 - 36, 'blueButton1', 'blueButton2', 'CLOSE', () => {
+    const closeBtn = new Button(this, 0, modalH / 2 - 32, 'blueButton1', 'blueButton2', 'CLOSE', () => {
       this._closeStoryCodex()
     }, {
-      fontSize: '17px',
-      scaleX: 0.86,
-      scaleY: 0.82
+      fontSize: '16px',
+      scaleX: 0.84,
+      scaleY: 0.78
     })
     children.push(closeBtn)
 

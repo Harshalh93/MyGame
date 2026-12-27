@@ -24,6 +24,8 @@ export default class Model {
     this._maxHeight = 0
     this._coins = 0
     this._selectedCharacter = 'wingman'
+    this._unlockedActs = ['act1_wingman']
+    this._heroLevels = {}
     this._bgMusicPlaying = false
 
     this._load()
@@ -52,6 +54,21 @@ export default class Model {
       if (typeof data.selectedCharacter === 'string' && VALID_CHARACTERS.includes(data.selectedCharacter)) {
         this._selectedCharacter = data.selectedCharacter
       }
+      if (Array.isArray(data.unlockedActs)) {
+        const cleaned = data.unlockedActs.filter((k) => typeof k === 'string' && k.length > 0)
+        if (!cleaned.includes('act1_wingman')) cleaned.unshift('act1_wingman')
+        this._unlockedActs = Array.from(new Set(cleaned))
+      }
+      if (data.heroLevels && typeof data.heroLevels === 'object' && !Array.isArray(data.heroLevels)) {
+        const levels = {}
+        Object.keys(data.heroLevels).forEach((k) => {
+          const val = Number(data.heroLevels[k])
+          if (Number.isFinite(val) && val >= 1) {
+            levels[k] = Math.floor(val)
+          }
+        })
+        this._heroLevels = levels
+      }
     } catch (_) {
       // Ignore storage access or parse errors (e.g. sandboxed iframes).
     }
@@ -67,7 +84,9 @@ export default class Model {
         highScore: this._highScore,
         maxHeight: this._maxHeight,
         coins: this._coins,
-        selectedCharacter: this._selectedCharacter
+        selectedCharacter: this._selectedCharacter,
+        unlockedActs: this._unlockedActs.slice(),
+        heroLevels: { ...this._heroLevels }
       }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch (_) {
@@ -164,6 +183,45 @@ export default class Model {
     return getUnlockedHeroKeys(this._maxHeight)
   }
 
+  isActUnlocked (actKey) {
+    if (!actKey) return false
+    if (actKey === 'act1_wingman') return true
+    if (actKey === 'act2_bunny' && this._maxHeight >= 2500) {
+      if (!this._unlockedActs.includes('act2_bunny')) {
+        this._unlockedActs.push('act2_bunny')
+        this._save()
+      }
+      return true
+    }
+    return this._unlockedActs.includes(actKey)
+  }
+
+  unlockAct (actKey) {
+    if (!actKey || typeof actKey !== 'string') return false
+    if (this._unlockedActs.includes(actKey)) return false
+    this._unlockedActs.push(actKey)
+    this._save()
+    return true
+  }
+
+  getHeroLevel (heroKey) {
+    if (!heroKey || typeof heroKey !== 'string') return 1
+    const val = Number(this._heroLevels[heroKey])
+    return Number.isFinite(val) && val >= 1 ? Math.floor(val) : 1
+  }
+
+  recordHeroLevel (heroKey, level) {
+    if (!heroKey || typeof heroKey !== 'string') return false
+    const safeLevel = Math.max(1, Math.floor(Number(level) || 1))
+    const current = this.getHeroLevel(heroKey)
+    if (safeLevel > current) {
+      this._heroLevels[heroKey] = safeLevel
+      this._save()
+      return true
+    }
+    return false
+  }
+
   addCoins (amount) {
     const delta = Math.max(0, Math.floor(Number(amount) || 0))
     if (delta > 0) {
@@ -198,6 +256,8 @@ export default class Model {
     this._maxHeight = 0
     this._coins = 0
     this._selectedCharacter = 'wingman'
+    this._unlockedActs = ['act1_wingman']
+    this._heroLevels = {}
     this._save()
   }
 }
